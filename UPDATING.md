@@ -103,4 +103,4 @@ file locks, and replacement/recovery using temporary fixtures. Run native UI and
 end-to-end restart checks separately. Windows cross-compilation does not verify
 Windows locks, executable replacement, UAC, or graphical startup. Real privileged
 pacman upgrades belong in a disposable Arch environment, never the developer's
-host installation. Dated evidence and remaining limitations belong in PLAN.md.
+host installation. Dated evidence and remaining limitations belong in TRACKER.md.
