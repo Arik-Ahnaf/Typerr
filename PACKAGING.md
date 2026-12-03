@@ -1,199 +1,76 @@
-# Packaging Typerr
+# Packaging
 
-## Build both formats
+All packaging runs on native Arch Linux x86_64. The scripts read the version from `Cargo.toml` (2.2.0 at the time of writing; `<version>` below). They never install or publish anything.
 
-Run on native Arch Linux x86_64 with the pinned Rust toolchain from
-[BUILD.md](BUILD.md). Packaging also needs `base-devel` (makepkg/fakeroot),
-`python`, `desktop-file-utils`, `file`, `tar`, `gzip`, and `zstd`.
+## Formats
 
-```sh
-sudo pacman -S --needed base-devel python desktop-file-utils file tar gzip zstd \
-  libx11 libxcursor libxi libxrandr libxkbcommon libxkbcommon-x11 \
-  wayland libglvnd vulkan-icd-loader libxcb
-bash packaging/build-arch.sh
-```
+| Target | Format | Tool | Status |
+|---|---|---|---|
+| Arch Linux x86_64 | Portable archive `typerr-<version>-arch-linux-x86_64.tar.gz` | `packaging/build-arch.sh` | Working |
+| Arch Linux x86_64 | Pacman package `typerr-<version>-1-x86_64.pkg.tar.zst` | `packaging/build-arch.sh` (makepkg) | Working |
+| Windows x64 | Portable ZIP `typerr-<version>-windows-x86_64.zip` | `packaging/build-windows.sh` (cargo-xwin) | Working (cross-built; native runtime unverified) |
+| Windows x64 | Per-user installer `typerr-<version>-setup.exe` | `packaging/build-windows-installer.sh` (NSIS) | Working (unsigned) |
 
-The script runs formatting, strict Clippy, tests, and locked debug/release
-builds with two Cargo jobs by default. It stages the current release binary
-and settings, creates the portable archive, and feeds that archive and its
-SHA-256 checksum into makepkg. It does not install packages or publish files.
-It requires a native host build configuration; remove cross-target overrides
-from Cargo config before running it.
+All outputs go to `dist/` together with `dist/SHA256SUMS`. Staging and build evidence go to `target/packaging/`. Both directories are generated and gitignored.
 
-Outputs for the current `Cargo.toml` version:
+## Before You Package
 
-- `dist/typerr-2.1.0-arch-linux-x86_64.tar.gz`
-- `dist/typerr-2.1.0-1-x86_64.pkg.tar.zst`
-- `dist/SHA256SUMS`
+1. Make sure the checks in [BUILD.md](BUILD.md#checks) pass (the scripts rerun them).
+2. Bump `version` in `Cargo.toml` and refresh `Cargo.lock` (`cargo build --locked` will fail until it matches; run `cargo update -p typerr` once).
+3. Install the packaging tools:
 
-Check downloaded/copied artifacts with:
+   ```sh
+   sudo pacman -S --needed base-devel python desktop-file-utils file tar gzip zstd
+   ```
 
-```sh
-cd dist
-sha256sum --check SHA256SUMS
-```
+   For Windows, also complete the cargo-xwin setup in [BUILD.md](BUILD.md#building-for-windows-from-arch). The installer needs `makensis`; set `MAKENSIS`, or the script finds native `makensis` or project-local NSIS under `target/windows-tools/nsis/` and runs it with Wine.
+4. Remove any cross-target overrides from Cargo config before the Arch build.
+5. For a release, set `TYPERR_RELEASE_TAG=v<version>`; `build-arch.sh` and `build-windows.sh` fail if it does not match `Cargo.toml`.
 
-`packaging/` holds maintained scripts, the PKGBUILD template, launcher, usage
-text, and supplemental upstream notices. `target/packaging/arch.*` holds each
-run's staging files, resolved metadata, generated checksum-bound PKGBUILD,
-and build evidence. `dist/` and `target/` are generated output. The script
-replaces matching distribution filenames only after both formats build.
-
-## Run or install
-
-Portable archive:
+## Package
 
 ```sh
-tar -xzf dist/typerr-2.1.0-arch-linux-x86_64.tar.gz
-./typerr-2.1.0-arch-linux-x86_64/typerr
+bash packaging/build-arch.sh               # portable tar.gz + pacman package
+bash packaging/build-windows.sh            # Windows ZIP
+bash packaging/build-windows-installer.sh  # setup.exe from the ZIP payload (run after the ZIP)
 ```
 
-Pacman package (optional; packaging does not run this):
+Each package stages the checkout's `settings.json` through `packaging/export-settings.py`, which strips the builder's `name` and `course`. Never stage `avatar.png`, `scores.db` (or its sidecars), or logs.
 
-```sh
-sudo pacman -U dist/typerr-2.1.0-1-x86_64.pkg.tar.zst
-typerr
-```
+Third-party notices are gathered by `packaging/collect-notices.py` from the locked dependency graph, with supplemental files from `packaging/notices/` (provenance in `packaging/notices.json`). A new dependency without a notice fails packaging until it is reviewed. Typerr declares no application licence; the packages record that fact without assigning one.
 
-The package adds an application-menu entry and `/usr/bin/typerr` symlink.
-The supplied logo is installed under the hicolor icon theme for the launcher;
-the same logo is embedded as the app's window icon.
-The executable and configuration live together under `/usr/lib/typerr/`.
-`settings.json` is registered in pacman's backup list to preserve user edits
-on upgrades. Documentation is under `/usr/share/doc/typerr/`; notices are
-under `/usr/share/licenses/typerr/`.
+Package layout:
+- Pacman: executable and `settings.json` in `/usr/lib/typerr/` (settings in pacman's backup list), `/usr/bin/typerr` symlink, desktop entry, hicolor icon, docs in `/usr/share/doc/typerr/`, notices in `/usr/share/licenses/typerr/`.
+- Portable archive and ZIP: executable, `settings.json`, user README, and `notices/` in one folder.
+- Installer: installs per user under Local AppData Programs with Start Menu and desktop shortcuts and an uninstaller; reinstall and uninstall keep an existing `settings.json`.
 
-Both artifacts copy the checkout's current settings, presently 24px. Edit
-`font-size` (8–48) and restart; a settings file in the launch working directory
-takes precedence over the executable-adjacent file. Editing installed
-settings requires administrator access. The application saves your name in settings; other values are preserved.
+## Runtime Dependencies
 
-Completed scores are written to the user's data directory, not `/usr/lib/typerr`
-or the extracted application folder. See [STORAGE.md](STORAGE.md) for exact paths.
-Do not package `scores.db`, its SQLite sidecars, or diagnostic logs. Bundled
-SQLite adds no system SQLite runtime dependency; retain the collected rusqlite,
-libsqlite3-sys, and embedded SQLite notices when generating either package.
+Linux (declared in `packaging/arch/PKGBUILD`): `glibc`, `gcc-libs`, `libx11`, `libxcursor`, `libxi`, `libxrandr`, `libxkbcommon`, `libxkbcommon-x11`, `wayland`, `libglvnd`, `vulkan-icd-loader`, `libxcb`. Optional: `polkit` with a graphical agent (in-app pacman upgrades), `xdg-desktop-portal` or `zenity` (profile picture chooser), `xdg-utils` (footer links). The portable archive bundles none of these.
 
-## Runtime and included notices
+Windows: the C runtime is linked statically; only system DLLs and graphics drivers are needed.
 
-Both formats need a working graphical session and graphics drivers. Dependencies
-include `glibc`, `gcc-libs`, `libx11`, `libxcursor`, `libxi`, `libxrandr`,
-`libxkbcommon`, `libxkbcommon-x11`, `wayland`, `libglvnd`, `vulkan-icd-loader`,
-and `libxcb`. These cover direct linkage and dynamically loaded Iced/winit,
-X11/Wayland, OpenGL/EGL, Vulkan, and software-renderer paths. The portable
-archive does not bundle these system libraries. A suitable Vulkan driver is
-optional for hardware Vulkan rendering; `xdg-utils` and a browser enable links.
+## Signing
 
-Fonts, icons, words, and theme colors are embedded. Both formats include font
-OFL notices, word-list provenance, Rust standard-library notices, and the locked
-Linux Cargo dependency notices (including build dependencies). Missing crate
-archive notices use checked-in supplemental files with upstream provenance in
-`packaging/notices.json`. New dependencies without notices fail packaging until
-reviewed. Typerr has no declared application-code license; the package records
-that fact without assigning one.
+Not signed. Neither the Windows executable/installer nor the Arch package is signed; signing is an open decision.
 
-Native XWayland package checks and build results belong in [PLAN.md](PLAN.md).
-Archive extraction/launch checks do not prove a clean-machine installation or
-pacman upgrade behavior. Native Wayland and Windows require separate validation.
-The Arch workflow includes no AUR upload, CI release, signing, or publication.
+## Verify the Package
 
-## Windows x64 ZIP from Arch
+1. `cd dist && sha256sum --check SHA256SUMS`
+2. Arch: extract the archive and run `./typerr-<version>-arch-linux-x86_64/typerr`, or install with `sudo pacman -U dist/typerr-<version>-1-x86_64.pkg.tar.zst` in a disposable environment (not the developer host) and run `typerr`.
+3. Windows: on a real Windows machine, extract the whole ZIP and open `typerr.exe`, or run the installer; confirm the title shows the right version, then uninstall.
+4. Archive and launch checks do not prove clean-machine installs, pacman upgrades, native Wayland, or native Windows behaviour; report exactly what was checked.
 
-Set up cargo-xwin and the Windows Rust target using [BUILD.md](BUILD.md), then run:
+## Distribution
 
-```sh
-bash packaging/build-windows.sh
-```
+Releases are GitHub Releases on `Arik-Ahnaf/Typerr`, and the in-app updater depends on this contract:
 
-This cross-compiles the MSVC release, checks the x64 PE GUI subsystem and
-runtime imports, and creates `dist/typerr-2.1.0-windows-x86_64.zip`.
-Extract the whole ZIP on Windows and open `typerr.exe`. The ZIP contains the
-current settings (24px), usage instructions, and Windows dependency/font/Rust
-notices. The executable includes the supplied logo at multiple icon sizes for
-Explorer and shortcuts. The C runtime is linked statically; Windows system DLLs and graphics
-drivers are still required. The artifact is unsigned.
+- Tag `v<version>` matching `Cargo.toml` and the version inside every asset (`typerr --version` and the Windows PE resource come from Cargo).
+- Attach all four assets and `SHA256SUMS` to the same stable (non-prerelease) release, with exactly the generated filenames. Upload every asset before marking the release latest; the updater rejects incomplete releases.
+- Never reuse the historical v1.0.0 tag, which contains a 0.1.0 binary and must never be offered as an upgrade.
+- Release notes live in `packaging/release-notes-v<version>.md`.
+- Publishing a release triggers `.github/workflows/discord-release.yml`; pushes to `main` trigger `discord-push.yml` (secrets `DISCORD_WEBHOOK_URL` and `CHANGELOG_WEBHOOK_URL` are set in GitHub).
 
-Windows staging, target-filtered Cargo metadata, and PE inspection are under
-`target/packaging/windows.*`; build dependencies are cached in `target/xwin/`.
-Both packaging scripts retain checksums for existing Arch and Windows archives
-in `dist/SHA256SUMS`. No GitHub Actions, host installation, or upload is involved.
-Cross-compilation and ZIP checks are separate from native Windows GUI testing;
-the latter remains required before claiming runtime support.
+Agents publish only when the user asks.
 
-Create the Windows installer from that same ZIP payload:
-
-```sh
-bash packaging/build-windows-installer.sh
-```
-
-The resulting `dist/typerr-2.1.0-setup.exe` installs for the current user under
-Local AppData Programs, creates Start Menu and desktop shortcuts, and registers
-an uninstaller. Reinstalling preserves an existing adjacent `settings.json`;
-uninstalling also leaves it in place. The installer is unsigned. See BUILD.md
-for the supported local NSIS tool discovery.
-
-## Updater release contract
-
-Build/package version 2.1.0 and later with the matching `v<version>` GitHub tag.
-Set `TYPERR_RELEASE_TAG=v2.1.0` while packaging to enforce the intended tag.
-Native packaging executes `typerr --version`; Windows PE version resources are
-generated from Cargo's package version. Never reuse the historical v1.0.0 /
-0.1.0 mismatch. Keep all platform assets and `SHA256SUMS` attached to the same
-stable release, with exactly the generated names. Upload all assets before
-making a release latest. The updater rejects incomplete releases.
-
-See [UPDATING.md](UPDATING.md) for installation, integrity checks, and recovery.
-Polkit plus a desktop authentication agent are optional runtime requirements
-for in-app pacman upgrades. Portable replacement requires a writable application
-folder. New HTTPS/archive/checksum dependency notices are collected by the
-existing locked-graph notice collector. No updater service or startup task is
-installed; update checks run only when the user launches Typerr.
-
-On first launch, enter a name (1–16 characters) and choose Save or press Enter.
-The name is saved as `name` in `settings.json` and used on the account button
-and Dashboard. The prompt blocks the app until saving succeeds. Existing valid
-names skip the prompt on subsequent launches.
-
-User settings take precedence over the working-directory and executable-adjacent
-files described above. When the original file cannot be written, Typerr preserves
-its other values in a user-owned `settings.json`: `$XDG_CONFIG_HOME/typerr/`
-(or `~/.config/typerr/`) on Linux, `%LOCALAPPDATA%/typerr/` on Windows. No administrator
-access is needed to save a name for a packaged installation. Invalid JSON is
-reported without overwriting it. Packages strip the builder's saved name.
-
-On Dashboard, hover over your profile picture to see the pencil, then click to
-choose a PNG or JPG. Drag the image to position it and use the slider or mouse
-wheel to zoom. Save applies the crop; Discard, ×, or Escape keeps your previous
-picture. Tab selects zoom/Discard/Save; arrows adjust zoom, Shift+arrows moves the
-image, and Enter activates a selected button. The saved picture is a separate
-512px `avatar.png` in the user configuration folder and survives moving/deleting
-the source image. Failed reads/saves show an error without changing your picture.
-
-Do not stage user `avatar.png` files. The default JPEG and modal SVGs are embedded;
-the added Bold font is covered by the existing Google Sans Code OFL notice.
-Retain the locked image-codec and native-dialog dependency notices. Linux file
-selection uses the desktop's XDG portal/FileChooser backend, falling back to
-Zenity; these are optional runtime dependencies for picture selection.
-
-
-The Settings Save button reuses bundled Google Sans Code Bold and its existing
-OFL notice. Settings saves use the same
-atomic configuration writer and user-directory fallback as name onboarding.
-Font size, theme, and caret style take effect after restart; font-family and
-sound are saved for the Settings UI.
-
-Select the bundled palette with `"theme": "Gruvbox"`, `"theme": "Dracula"`, or `"theme": "VSCode"`
-in settings.json, or choose it in Settings and Save. Restart to apply. Theme
-names are case-insensitive; absent or unsupported values use Dracula. All
-palettes are embedded, so switching does not require a rebuild or theme files.
-Editing palette JSON colors requires rebuilding. See [themes/README.md](themes/README.md).
-
-Set `"caret-style"` to `"Line"` (default), `"Block"`, or `"Underline"` in
-settings.json, or choose Caret Style in Settings and Save. Restart to apply.
-Names are case-insensitive; missing or unsupported values use Line. Block and
-underline span one measured character cell; block keeps covered text readable.
-
-Course selections are automatically saved in settings.json using the same atomic
-writer and user-directory fallback as profile settings. `export-settings.py`
-removes `course` as well as `name` from staged defaults so a builder's last test
-does not become the installed default. Existing user settings remain preserved.
+Portable-update recovery: if an interrupted update leaves the executable missing, run the retained helper from `.typerr-update` with `--typerr-recover <install-folder> <install-folder>/.typerr-update` (absolute paths). Do not delete `.typerr-update` while an update or recovery is running.

@@ -1,70 +1,50 @@
 # Typerr for Windows x64
 
-Extract the entire ZIP, then open `typerr.exe`. Keep `settings.json` and the
-`notices` directory with the application. Fonts, icons, words, and theme
-colors are embedded; typing does not require network access.
+Typerr is a native typing test inspired by Monkeytype.
 
-Type to begin. Backspace removes a character; Tab starts a fresh session.
-Right-click Words to choose 10, 25, 50, or 100 words; right-click Time to choose
-15, 30, 60, or 120 seconds. Left-click a mode to use its last selected amount.
-Defaults are 50 words and 30 seconds; selections last until the app closes.
-Reaching the target opens Score with measured WPM, accuracy, raw WPM, consistency,
-elapsed time, and a performance graph. Corrected mistakes still affect accuracy.
-Completed results are saved automatically in `%LOCALAPPDATA%\Typerr\scores.db`.
-Abandoned tests are not saved. SQLite is bundled; no separate install is needed.
-Save failures are recorded in `scores-errors.log` beside the database when writable.
-Close Typerr before copying the database for a backup. Click your name to view Dashboard statistics and all-time WPM ranges. Click the Typerr logo or press Tab to start a new test. The title and joined date remain placeholders.
-Next starts fresh text; Retry repeats the same text. Tab restarts either mode.
-The punctuation and number buttons independently change the generated text.
+## Install
 
-The supplied settings use 24px text. Edit `font-size` to a number from 8 to 48,
-then restart. A `settings.json` in the launch working directory takes precedence
-over the file beside the executable. Missing or invalid settings use 16px.
-The application saves your name in settings; other values are preserved.
+- **Installer:** run `typerr-<version>-setup.exe`. It installs for your user only, adds Start Menu and desktop shortcuts, and registers an uninstaller. Reinstalling or uninstalling keeps your `settings.json`.
+- **ZIP:** extract the whole ZIP and open `typerr.exe`. Keep `settings.json` and the `notices` folder next to it.
 
-This is an unsigned x64 MSVC release build cross-compiled on Arch Linux.
-The MSVC C runtime is linked statically. Windows system libraries and working
-graphics drivers are still required. Native Windows GUI behavior has not yet
-been verified; cross-compilation and archive checks do not establish that.
+Both are unsigned, so Windows SmartScreen may warn you before the first launch. Fonts, themes and the word list are built in, and you don't need to install a separate runtime.
 
-Third-party licenses and notices are in `notices/`.
+## Typing
+
+Type to begin. Backspace removes one character; Tab starts a new test at any time.
+
+- **Modes:** left-click Words or Time to switch. Right-click a mode to pick its amount: 10, 25, 50 or 100 words, or 15, 30, 60 or 120 seconds (defaults are 50 words and 30 seconds). The timer starts on your first keystroke.
+- **Punctuation and numbers:** the two toggle buttons change the generated text and can be used together.
+- Your mode, amounts and toggles are saved automatically and restored the next time you open Typerr.
+
+When a test ends, Score shows WPM, raw WPM, accuracy, consistency, time and a performance graph. Corrected mistakes still count against accuracy. **Next** starts new text and **Retry** repeats the same text.
+
+## Dashboard and profile
+
+On first launch, enter a name (1–16 characters) and press Enter or Save. Click your name in the header to open Dashboard: lifetime stats, a title based on your average WPM, personal bests for every mode and amount, a 12-month activity calendar, an all-time WPM chart, and a history plot you can filter by date, mode, amount and options. Click the Typerr logo or press Tab to go back to typing.
+
+To change your picture, hover over it on Dashboard and click the pencil, then choose a PNG or JPG. Drag to position it, zoom with the slider or mouse wheel, and choose Save. Discard, × or Escape keeps your current picture.
+
+## Settings
+
+Click the cog next to your name, or press Ctrl+, to open Settings. Choose font size (8–48), caret style (Line, Block or Underline) and theme (Dracula, Gruvbox or VSCode), then click Save. Changes take effect the next time you start Typerr.
+
+You can also edit `settings.json` directly, using the keys `font-size`, `caret-style` and `theme`. Typerr reads the first file it finds in this order: your user settings file (`%LOCALAPPDATA%\typerr\settings.json`), a `settings.json` in the folder you launch from, then the one next to `typerr.exe`. If the bundled file can't be written, your changes are saved to the user settings file. Invalid JSON is reported and never overwritten.
+
+## Your data
+
+Completed tests are saved automatically to `%LOCALAPPDATA%\Typerr\scores.db`. Abandoned tests aren't saved. SQLite is built in, so you don't need to install it. Close Typerr before copying the database as a backup. Save errors go to `scores-errors.log` in the same folder. Your profile picture is saved as `avatar.png` in `%LOCALAPPDATA%\typerr\`.
 
 ## Updates
 
-At startup, Typerr checks the public GitHub repository for a newer stable release.
-The app remains usable offline. An offer waits until your current test finishes
-or you return to a fresh session/Dashboard. Choose **Upgrade and restart** to
-install, or **Later** to keep this version until the next launch. Tab selects a
-dialog button, Enter activates it, and Escape dismisses/cancels when available.
-Downloads can be cancelled before installation starts. Close other Typerr windows
-before upgrading. Settings and score history are preserved.
+When Typerr starts, it checks GitHub for a newer stable release. The app works fine offline. If an update is available, the offer waits until you aren't in the middle of a test. Choose **Upgrade and restart** to install it, or **Later** to skip it until the next launch. Downloads are verified before any files change, and your settings and score history are kept. Close any other Typerr windows before upgrading. Update errors go to `updates-errors.log` next to the score database.
 
-Portable updates need write access to the application folder. Downloads are
-verified before files change, and backups remain until the new app starts.
-If an update is interrupted, start Typerr again to recover. Do not remove the
-`.typerr-update` folder while an update or recovery is running. Updater errors
-are logged to `updates-errors.log` beside the score database. The first version
-with this feature (2.0.0) must be installed manually.
+Updates replace files in place, so the application folder must be writable. If an update is interrupted, start Typerr again to recover it, and don't delete the `.typerr-update` folder while that happens.
 
-On first launch, enter a name (1–16 characters) and choose Save or press Enter.
-The name is saved as `name` in `settings.json` and used on the account button
-and Dashboard. The prompt blocks the app until saving succeeds. Existing valid
-names skip the prompt on subsequent launches.
+## Licenses
 
-User settings take precedence over the working-directory and executable-adjacent
-files described above. When the original file cannot be written, Typerr preserves
-its other values in a user-owned `settings.json`: `$XDG_CONFIG_HOME/typerr/`
-(or `~/.config/typerr/`) on Linux, `%LOCALAPPDATA%/typerr/` on Windows. No administrator
-access is needed to save a name for a packaged installation. Invalid JSON is
-reported without overwriting it. Packages strip the builder's saved name.
+Third-party licenses and notices are in the `notices` folder.
 
-On Dashboard, hover over your profile picture to see the pencil, then click to
-choose a PNG or JPG. Drag the image to position it and use the slider or mouse
-wheel to zoom. Save applies the crop; Discard, ×, or Escape keeps your previous
-picture. Tab selects zoom/Discard/Save; arrows adjust zoom, Shift+arrows moves the
-image, and Enter activates a selected button. The saved picture is a separate
-512px `avatar.png` in the user configuration folder and survives moving/deleting
-the source image. Failed reads/saves show an error without changing your picture.
+## Links
 
-Windows profile pictures are saved to `%LOCALAPPDATA%/typerr/avatar.png`.
-The image chooser uses the Windows native file dialog.
+Source and releases: https://github.com/Arik-Ahnaf/Typerr · Discord: https://discord.gg/FYehF2KCw4
