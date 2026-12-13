@@ -57,6 +57,7 @@ pub struct App {
     settings: crate::settings::Settings,
     settings_page: crate::ui::settings_page::State,
     settings_task: iced::Task<Message>,
+    key_sounds: crate::sound::KeySounds,
 }
 
 struct MainTyping {
@@ -196,6 +197,7 @@ impl Default for App {
             settings: crate::settings::Settings::default(),
             settings_page: crate::ui::settings_page::State::default(),
             settings_task: iced::Task::none(),
+            key_sounds: crate::sound::KeySounds::default(),
         }
     }
 }
@@ -225,6 +227,7 @@ impl App {
             settings,
             ..Self::default()
         };
+        app.key_sounds.set_enabled(settings.sound);
         app.restore_course();
         app
     }
@@ -528,10 +531,15 @@ impl App {
                 if self.page == Page::Settings =>
             {
                 let parameters = self.settings_page.parameters();
-                self.settings_page.save_result = Some(match self.profile.as_mut() {
+                let result = match self.profile.as_mut() {
                     Some(profile) => profile.save_parameters(&parameters),
                     None => Err("Settings storage is unavailable.".into()),
-                });
+                };
+                // Unlike layout settings, the key press sound needs no restart.
+                if result.is_ok() {
+                    self.key_sounds.set_enabled(parameters.sound);
+                }
+                self.settings_page.save_result = Some(result);
             }
             Message::Settings(event) if self.page == Page::Settings => {
                 self.settings_task = self.settings_page.update(event);
@@ -623,7 +631,15 @@ impl App {
                     self.main.amount_picker = None;
                     return;
                 }
-                let changed = if key == keyboard::Key::Named(keyboard::key::Named::Backspace) {
+                let backspace = key == keyboard::Key::Named(keyboard::key::Named::Backspace);
+                if backspace
+                    || text
+                        .as_deref()
+                        .is_some_and(|text| text.chars().any(|c| !c.is_control()))
+                {
+                    self.key_sounds.play();
+                }
+                let changed = if backspace {
                     let correct = self
                         .main
                         .session
@@ -1015,7 +1031,38 @@ mod tests {
             settings: crate::settings::Settings::default(),
             settings_page: crate::ui::settings_page::State::default(),
             settings_task: iced::Task::none(),
+            key_sounds: crate::sound::KeySounds::default(),
         }
+    }
+
+    #[test]
+    fn key_press_sound_follows_setting_and_plays_only_for_typing_keys() {
+        let plain = |c: &str| key(Key::Character(c.into()), Some(c), Modifiers::empty());
+        let mut app = app("abcd ");
+        app.update(plain("a"));
+        assert_eq!(app.key_sounds.plays, 0);
+        app.key_sounds.enable_without_device();
+        app.update(plain("x"));
+        app.update(key(Key::Named(Named::Space), Some(" "), Modifiers::empty()));
+        app.update(key(Key::Named(Named::Backspace), None, Modifiers::empty()));
+        assert_eq!(app.key_sounds.plays, 3);
+        for message in [
+            key(Key::Named(Named::Shift), None, Modifiers::SHIFT),
+            key(Key::Named(Named::Escape), None, Modifiers::empty()),
+            key(Key::Named(Named::Enter), Some("\r"), Modifiers::empty()),
+            key(Key::Character("a".into()), Some("a"), Modifiers::CTRL),
+            key(Key::Named(Named::Tab), None, Modifiers::empty()),
+        ] {
+            app.update(message);
+        }
+        assert_eq!(app.key_sounds.plays, 3);
+        app.page = Page::Score;
+        app.update(plain("a"));
+        assert_eq!(app.key_sounds.plays, 3);
+        app.page = Page::Typing;
+        app.key_sounds.set_enabled(false);
+        app.update(plain("a"));
+        assert_eq!(app.key_sounds.plays, 3);
     }
 
     #[test]

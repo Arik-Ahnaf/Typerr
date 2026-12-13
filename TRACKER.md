@@ -18,3 +18,9 @@
 - **Files:** AGENTS.md, BUILD.md, PACKAGING.md, TRACKER.md; removed STORAGE.md, UPDATING.md, PLAN.md
 - **Verified:** Documentation only; build and packaging commands not run. Commands and paths were checked against Cargo.toml, rust-toolchain.toml, packaging scripts, and src/settings.rs.
 - **Limitations:** Signing undecided; native Windows and native Wayland runtime still unverified. packaging/README.md and packaging/windows/README.md still say course selections last only until the app closes, which is stale since persistent course choices.
+
+## 2026-12-13 06:18 UTC — Key press sound setting
+- **What:** The existing Settings "Sound" On/Off toggle now plays the bundled Mixkit key press clip on every printable key or Backspace on the Typing page. The clip is embedded and decoded once; the audio device is opened only while the setting is on, the setting applies on Save without a restart, and audio failures are logged once without affecting typing. Added rodio (playback + hound WAV only).
+- **Files:** src/sound.rs, src/app.rs, src/settings.rs, sounds/, Cargo.toml, packaging (PKGBUILD `alsa-lib`, notices, READMEs)
+- **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` clean; `cargo test --no-fail-fast` 143 of 146 passed in a root Linux container (the 3 failures are read-only file/folder tests, which root bypasses; the 2 settings ones were confirmed to fail on main there too); clip decode unit test passes; notice collection succeeds for Linux and Windows metadata. No audio playback, GUI launch or Windows build checked.
+- **Limitations:** Sound plays only on the Typing page. Confirm the Mixkit license fits redistribution before release.

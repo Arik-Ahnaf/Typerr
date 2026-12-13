@@ -3,6 +3,10 @@
     "attribution_file": "notices/sqlite-3.54.1/NOTICE",
     "source": "https://www.sqlite.org/copyright.html"
   },
+  "dasp_sample@0.11.0": {
+    "file": "notices/dasp-97c3bb9b2363/LICENSE-MIT",
+    "source": "https://raw.githubusercontent.com/RustAudio/dasp/97c3bb9b2363c0b46ac1633858bf1054fd02a980/LICENSE-MIT"
+  },
   "gpu-alloc@0.6.2": {
     "file": "notices/gpu-alloc-61020bdcb4eb/COPYING",
     "source": "https://raw.githubusercontent.com/zakarumych/gpu-alloc/61020bdcb4eb04fca6bbf748aeb9570e859236e0/COPYING",

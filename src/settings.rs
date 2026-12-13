@@ -136,6 +136,7 @@ pub struct Settings {
     pub font_size: f32,
     pub theme: Theme,
     pub caret_style: CaretStyle,
+    pub sound: bool,
 }
 
 impl Default for Settings {
@@ -144,6 +145,7 @@ impl Default for Settings {
             font_size: 16.0,
             theme: Theme::default(),
             caret_style: CaretStyle::default(),
+            sound: false,
         }
     }
 }
@@ -194,6 +196,10 @@ impl Settings {
                 .and_then(serde_json::Value::as_str)
                 .and_then(CaretStyle::parse)
                 .unwrap_or_default(),
+            sound: object
+                .get("sound")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
         })
     }
 
@@ -282,6 +288,18 @@ mod tests {
             assert_eq!(settings.font_size, 24.);
         }
         assert_eq!(Settings::parse("{}").unwrap().caret_style, CaretStyle::Line);
+    }
+
+    #[test]
+    fn sound_defaults_off_and_ignores_non_boolean_values() {
+        assert!(!Settings::parse("{}").unwrap().sound);
+        assert!(Settings::parse(r#"{"sound":true}"#).unwrap().sound);
+        for value in ["false", "null", "1", r#""On""#] {
+            let settings =
+                Settings::parse(&format!(r#"{{"sound":{value},"font-size":24}}"#)).unwrap();
+            assert!(!settings.sound);
+            assert_eq!(settings.font_size, 24.);
+        }
     }
 
     #[test]
@@ -476,7 +494,7 @@ impl Profile {
         Ok(())
     }
 }
-/// Persisted Settings-page values. Only font size is currently applied at startup.
+/// Persisted Settings-page values. Startup reads them through `Settings`; sound also applies on Save.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parameters {
     pub font_size: f32,
