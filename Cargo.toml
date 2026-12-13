@@ -18,6 +18,7 @@ flate2 = "1.1"
 tempfile = "=3.27.0"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
 rfd = "=0.17.2"
+rodio = { version = "=0.23.0", default-features = false, features = ["playback", "hound"] }
 
 [build-dependencies]
 serde_json = "1.0"

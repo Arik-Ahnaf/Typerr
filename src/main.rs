@@ -3,6 +3,7 @@
 mod app;
 mod profile_picture;
 mod settings;
+mod sound;
 mod ui;
 
 fn main() -> iced::Result {

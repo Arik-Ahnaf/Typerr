@@ -6,6 +6,7 @@
 |---|---|---|
 | Rust toolchain (rustup) | 1.98.1 with `rustfmt` and `clippy` (pinned by `rust-toolchain.toml`) | `sudo pacman -S --needed base-devel rustup` |
 | C compiler | from `base-devel` | builds bundled SQLite; no system SQLite package needed |
+| ALSA headers | `alsa-lib` with `pkgconf` | `sudo pacman -S --needed alsa-lib pkgconf`; needed on Linux for the key press sound (other distributions: `libasound2-dev` or `alsa-lib-devel`) |
 
 ```sh
 rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
