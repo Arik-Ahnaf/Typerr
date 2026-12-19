@@ -23,6 +23,7 @@ The foundation is complete (current version is in `Cargo.toml`, 2.2.0 at the tim
 | Storage | rusqlite with bundled SQLite | =0.41.1 |
 | Updater | ureq (rustls, gzip), semver, sha2, zip, tar, flate2, tempfile | see `Cargo.toml` |
 | Images / dialogs | image (png, jpeg only), rfd native file dialog | =0.25.10, =0.17.2 |
+| Audio | rodio (`playback`, `hound` WAV decoding only; ALSA on Linux, WASAPI on Windows) | =0.23.0 |
 | Other | rand (word generation, seeded in tests), serde_json (settings; build-time theme validation) | =0.10.3, 1.0 |
 | Testing | `cargo test` (unit tests in modules, integration tests in `tests/`) | |
 | Packaging | makepkg, cargo-xwin, NSIS | see [PACKAGING.md](PACKAGING.md) |
@@ -40,12 +41,14 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 | `src/layout.rs` | Pure measured-cell wrapping, visual lines, caret and separator positions (no iced) |
 | `src/statistics.rs` | Pure timing, frozen `Score`, WPM/raw/accuracy/consistency, graph samples (no iced) |
 | `src/settings.rs` | `settings.json` load/save, `Profile`, `Course`, `Mode`, allowed amounts, config paths |
+| `src/sound.rs` | Optional key press sound: embedded `sounds/*.wav` clip decoded once, audio device opened only while the setting is on |
 | `src/storage.rs`, `src/storage/` | `ScoreStore`, background `ScoreWriter` worker, checked-in parameterized `*.sql` queries, schema v1 |
 | `src/update.rs`, `src/update/` | Updater worker; `release.rs` (GitHub API, HTTPS limits), `archive.rs` (validation/extraction), `install.rs` (portable replace, pacman, recovery) |
 | `src/profile_picture.rs` | Bounded image decode, EXIF orientation, crop geometry, atomic `avatar.png` save |
 | `src/ui/` | Native widgets: `typing_panel`, `caret`, `page_host` (synchronous input forwarding, redraw scheduling), `chrome` (header/footer), `score`, `dashboard/` (cards, `charts`, `plot`), `settings_page`, `name_prompt`, `picture_prompt`, `update_prompt`, `blur`, `sizing` (window presets), `theme` |
 | `build.rs` | Validates `themes/*.json` and generates colour constants; Windows icon/version resource via `llvm-rc` |
 | `themes/` | Dracula, Gruvbox, VSCode palettes (shared schema; sources in `themes/README.md`) |
+| `sounds/` | Embedded key press sound (Mixkit free sound effect) |
 | `assets/` | Embedded fonts (Google Sans Code, Jomhuria, with OFL notices), icons/SVGs, word list |
 | `tests/` | `session_layout.rs` (engine + layout + viewport), `score_storage.rs` (SQLite) |
 | `packaging/` | Build/package scripts, PKGBUILD, NSIS script, notices, shipped user READMEs, release notes |
@@ -76,7 +79,7 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 **Settings and profile**
 - `settings.json` keys: `font-size` (8–48, default 16), `font-family`, `caret-style`, `theme` (Dracula/Gruvbox/VSCode, case-insensitive, default Dracula), `sound`, `name` (1–16 chars), and `course` (`mode`, `words`, `seconds`, `punctuation`, `numbers`). Unknown keys are preserved.
 - Lookup order: user config file, then working directory, then beside the executable. Writes are atomic; if the original location is unwritable, a merged copy goes to the user config dir. Never overwrite malformed JSON.
-- Settings page edits apply only on Save, and take effect after restart. Course choices save automatically when a control changes them, never on typing or redraws.
+- Settings page edits apply only on Save, and take effect after restart, except `sound`, which applies on Save. When on, each printable key or Backspace on the Typing page plays the clip (overlapping, never blocking input); an audio device failure is logged once and typing continues silently. Course choices save automatically when a control changes them, never on typing or redraws.
 - The avatar is saved as a 512 × 512 `avatar.png` in the user config dir; inputs are capped (20 MiB, 8192 px per axis).
 
 **Updater**

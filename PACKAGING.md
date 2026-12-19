@@ -46,7 +46,7 @@ Package layout:
 
 ## Runtime Dependencies
 
-Linux (declared in `packaging/arch/PKGBUILD`): `glibc`, `gcc-libs`, `libx11`, `libxcursor`, `libxi`, `libxrandr`, `libxkbcommon`, `libxkbcommon-x11`, `wayland`, `libglvnd`, `vulkan-icd-loader`, `libxcb`. Optional: `polkit` with a graphical agent (in-app pacman upgrades), `xdg-desktop-portal` or `zenity` (profile picture chooser), `xdg-utils` (footer links). The portable archive bundles none of these.
+Linux (declared in `packaging/arch/PKGBUILD`): `glibc`, `gcc-libs`, `libx11`, `libxcursor`, `libxi`, `libxrandr`, `libxkbcommon`, `libxkbcommon-x11`, `wayland`, `libglvnd`, `vulkan-icd-loader`, `libxcb`, `alsa-lib` (key press sound; PipeWire and PulseAudio work through their ALSA plugins). Optional: `polkit` with a graphical agent (in-app pacman upgrades), `xdg-desktop-portal` or `zenity` (profile picture chooser), `xdg-utils` (footer links). The portable archive bundles none of these.
 
 Windows: the C runtime is linked statically; only system DLLs and graphics drivers are needed.
 
