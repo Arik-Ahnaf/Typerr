@@ -13,8 +13,7 @@ pub struct KeySound {
 impl KeySound {
     pub fn open() -> Result<Self, String> {
         let clip = decode(KEY_PRESS)?;
-        let mut sink = rodio::DeviceSinkBuilder::open_default_sink()
-            .map_err(|e| format!("Could not open the audio device: {e}"))?;
+        let mut sink = open_sink()?;
         sink.log_on_drop(false);
         Ok(Self { sink, clip })
     }
@@ -23,6 +22,38 @@ impl KeySound {
     pub fn play(&self) {
         self.sink.mixer().add(self.clip.clone());
     }
+}
+
+/// Opens the default output, then on Linux the PipeWire or PulseAudio ALSA
+/// plugins: without `pipewire-alsa`, ALSA's `default` targets the raw card,
+/// which the sound server already holds ("Device or resource busy").
+fn open_sink() -> Result<rodio::MixerDeviceSink, String> {
+    let error = match rodio::DeviceSinkBuilder::open_default_sink() {
+        Ok(sink) => return Ok(sink),
+        Err(error) => format!("Could not open the audio device: {error}"),
+    };
+    #[cfg(target_os = "linux")]
+    {
+        use rodio::cpal::traits::{DeviceTrait, HostTrait};
+        let devices: Vec<rodio::Device> = rodio::cpal::default_host()
+            .output_devices()
+            .map(Iterator::collect)
+            .unwrap_or_default();
+        for name in ["pipewire", "pulse"] {
+            let Some(device) = devices
+                .iter()
+                .find(|d| d.id().is_ok_and(|id| id.id() == name))
+            else {
+                continue;
+            };
+            if let Ok(sink) = rodio::DeviceSinkBuilder::from_device(device.clone())
+                .and_then(|builder| builder.open_sink_or_fallback())
+            {
+                return Ok(sink);
+            }
+        }
+    }
+    Err(error)
 }
 
 /// The key press sound setting and its device, opened on demand.

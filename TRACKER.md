@@ -24,3 +24,8 @@
 - **Files:** src/sound.rs, src/app.rs, src/settings.rs, sounds/, Cargo.toml, packaging (PKGBUILD `alsa-lib`, notices, READMEs)
 - **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` clean; `cargo test --no-fail-fast` 143 of 146 passed in a root Linux container (the 3 failures are read-only file/folder tests, which root bypasses; the 2 settings ones were confirmed to fail on main there too); clip decode unit test passes; notice collection succeeds for Linux and Windows metadata. No audio playback, GUI launch or Windows build checked.
 - **Limitations:** Sound plays only on the Typing page. Confirm the Mixkit license fits redistribution before release.
+
+## 2026-12-19 20:05 UTC — Key press sound falls back to PipeWire/PulseAudio ALSA devices
+- **What:** On an Arch PipeWire setup without `pipewire-alsa`, ALSA's `default` opened the raw card, which PipeWire already held ("Device or resource busy"), so the key press sound stayed silent. When the default output fails on Linux, the app now tries the ALSA `pipewire` and then `pulse` devices.
+- **Files:** src/sound.rs
+- **Verified:** fmt, clippy (-D warnings) and the sound/settings unit tests pass in a Linux container. The busy-default failure was reproduced on the user's Arch machine with ffmpeg; the fallback itself was not yet heard there.
