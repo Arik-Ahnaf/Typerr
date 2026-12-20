@@ -29,3 +29,9 @@
 - **What:** On an Arch PipeWire setup without `pipewire-alsa`, ALSA's `default` opened the raw card, which PipeWire already held ("Device or resource busy"), so the key press sound stayed silent. When the default output fails on Linux, the app now tries the ALSA `pipewire` and then `pulse` devices.
 - **Files:** src/sound.rs
 - **Verified:** fmt, clippy (-D warnings) and the sound/settings unit tests pass in a Linux container. The busy-default failure was reproduced on the user's Arch machine with ffmpeg; the fallback itself was not yet heard there.
+
+## 2026-12-20 16:55 UTC — Settings page restart hint and Tab restart
+- **What:** Matched the updated Figma Settings frame (`91:26`) by adding the shared "Tab to start a new test" header hint. Tab on Settings now leaves the page and starts a new test (same path as clicking the logo); Shift+Tab still moves focus backwards through the search box and fields. Updated `design_references/Settings Page.png` and the shipped user READMEs.
+- **Files:** src/ui/settings_page.rs, src/ui/page_host.rs, packaging/README.md, packaging/windows/README.md, design_references/
+- **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` clean; new `settings_tab` unit test passes; `cargo test` 3 failures are the known root-container read-only tests. Launched under Xvfb (X11, isolated XDG dirs) at 700×400: screenshot shows the hint, Shift+Tab stays on Settings, Tab opens a fresh Typing test. Not checked on Wayland or Windows.
+- **Limitations:** Forward keyboard focus traversal on Settings is gone; only Shift+Tab cycles fields.

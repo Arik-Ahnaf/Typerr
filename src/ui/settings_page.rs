@@ -629,6 +629,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
             .center_x(Fill)
             .center_y(Fill),
             chrome::brand(),
+            chrome::restart_hint(1.),
             container(home).padding(Padding::ZERO.left(50).top(30)),
         ]
         .width(Fill)

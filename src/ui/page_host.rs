@@ -135,17 +135,8 @@ impl Widget<Message, Theme, Renderer> for PageHost<'_> {
         }
         if self.settings_input {
             use super::settings_page::Event as SettingsEvent;
-            if let Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab),
-                modifiers,
-                repeat: false,
-                ..
-            }) = event
-                && !modifiers.control()
-                && !modifiers.alt()
-                && !modifiers.logo()
-            {
-                shell.publish(Message::Settings(SettingsEvent::Tab(modifiers.shift())));
+            if let Some(message) = settings_tab(event) {
+                shell.publish(message);
                 shell.capture_event();
             }
             if matches!(
@@ -223,6 +214,28 @@ impl Widget<Message, Theme, Renderer> for PageHost<'_> {
         }
     }
 }
+/// On Settings, Tab starts a new test like every other page; Shift+Tab keeps
+/// moving focus backwards through the search box and fields.
+fn settings_tab(event: &Event) -> Option<Message> {
+    use iced::keyboard::{Event as Keyboard, Key, key::Named};
+    let Event::Keyboard(Keyboard::KeyPressed {
+        key: Key::Named(Named::Tab),
+        modifiers,
+        repeat: false,
+        ..
+    }) = event
+    else {
+        return None;
+    };
+    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+        return None;
+    }
+    Some(if modifiers.shift() {
+        Message::Settings(super::settings_page::Event::Tab(true))
+    } else {
+        Message::BackToTyping
+    })
+}
 impl<'a> From<PageHost<'a>> for Element<'a, Message> {
     fn from(host: PageHost<'a>) -> Self {
         Self::new(host)
@@ -278,5 +291,33 @@ mod tests {
         );
         assert_eq!(shell.redraw_request(), RedrawRequest::Wait);
         assert!(shell.is_empty());
+    }
+    #[test]
+    fn settings_tab_starts_a_new_test_and_shift_tab_moves_focus() {
+        use super::super::settings_page::Event as SettingsEvent;
+        use keyboard::{Key, Modifiers, key::Named};
+        let tab = |modifiers, repeat| {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Tab),
+                modified_key: Key::Named(Named::Tab),
+                physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Tab),
+                location: keyboard::Location::Standard,
+                modifiers,
+                text: None,
+                repeat,
+            })
+        };
+        assert!(matches!(
+            settings_tab(&tab(Modifiers::empty(), false)),
+            Some(Message::BackToTyping)
+        ));
+        assert!(matches!(
+            settings_tab(&tab(Modifiers::SHIFT, false)),
+            Some(Message::Settings(SettingsEvent::Tab(true)))
+        ));
+        assert!(settings_tab(&tab(Modifiers::empty(), true)).is_none());
+        for modifiers in [Modifiers::CTRL, Modifiers::ALT, Modifiers::LOGO] {
+            assert!(settings_tab(&tab(modifiers, false)).is_none());
+        }
     }
 }
