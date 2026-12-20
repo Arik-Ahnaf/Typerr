@@ -30,8 +30,8 @@
 - **Files:** src/sound.rs
 - **Verified:** fmt, clippy (-D warnings) and the sound/settings unit tests pass in a Linux container. The busy-default failure was reproduced on the user's Arch machine with ffmpeg; the fallback itself was not yet heard there.
 
-## 2026-12-20 16:55 UTC — Settings page restart hint and Tab restart
-- **What:** Matched the updated Figma Settings frame (`91:26`) by adding the shared "Tab to start a new test" header hint. Tab on Settings now leaves the page and starts a new test (same path as clicking the logo); Shift+Tab still moves focus backwards through the search box and fields. Updated `design_references/Settings Page.png` and the shipped user READMEs.
-- **Files:** src/ui/settings_page.rs, src/ui/page_host.rs, packaging/README.md, packaging/windows/README.md, design_references/
-- **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` clean; new `settings_tab` unit test passes; `cargo test` 3 failures are the known root-container read-only tests. Launched under Xvfb (X11, isolated XDG dirs) at 700×400: screenshot shows the hint, Shift+Tab stays on Settings, Tab opens a fresh Typing test. Not checked on Wayland or Windows.
-- **Limitations:** Forward keyboard focus traversal on Settings is gone; only Shift+Tab cycles fields.
+## 2026-12-20 20:25 UTC — Settings page matches the FigCraft design
+- **What:** Matched the Settings frame in `Typerr.figcraft` (node 150): dropdown values are left-aligned 10px in with the chevron 10px from the right, controls are 20px tall, widths follow the design (Font size/Font family/Theme 160, Caret Style 80, Sound 78; a choice widens only if its longest option would hit the chevron, so Caret Style fits "Underline"), and Save is a 52×24 Bold 16 button with a permanent 1px border. Added the header "Tab to start a new test" hint; Tab on Settings now starts a new test, Shift+Tab still moves focus backwards through the fields.
+- **Files:** src/ui/settings_page.rs, src/ui/page_host.rs, packaging/README.md, packaging/windows/README.md
+- **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` clean; new `settings_tab` unit test passes; `cargo test` 3 failures are the known root-container read-only tests. Launched under Xvfb (X11, isolated XDG dirs) at 700×400 and inspected screenshots of General/Caret/Sound sections and the open Caret menu; Tab opens a fresh Typing test. Not checked on Wayland or Windows.
+- **Limitations:** Forward keyboard focus traversal on Settings is gone. Save's border uses the theme's pending colour, not the design's #666666. Section spacing stays a uniform 120px (design: 120/107/127). `design_references/Settings Page.png` is not yet re-exported from FigCraft.
