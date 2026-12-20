@@ -4,7 +4,7 @@
 
 Typerr is a native desktop typing-test app written in Rust, heavily inspired by Monkeytype. It offers Words and Time modes with optional punctuation and numbers, a Score page with measured WPM/raw/accuracy/consistency and a graph, a Dashboard of local history (summary, personal bests, activity calendar, WPM histogram, filterable history plot), a Settings page, first-launch name and profile-picture editing, selectable themes and caret styles, and a GitHub-release startup updater. Responsive input, accurate measured text layout, and smooth caret movement take priority over feature count.
 
-The foundation is complete (current version is in `Cargo.toml`, 2.2.0 at the time of writing). Do not change the tech stack or core behaviour unless a task requires it, and do not expand scope beyond what the user asked for. The UI is native only: no HTML, CSS, JavaScript, webviews, or embedded browsers.
+The foundation is complete (current version is in `Cargo.toml`, 2.3.0 at the time of writing). Do not change the tech stack or core behaviour unless a task requires it, and do not expand scope beyond what the user asked for. The UI is native only: no HTML, CSS, JavaScript, webviews, or embedded browsers.
 
 ## Target OS / Browser
 
