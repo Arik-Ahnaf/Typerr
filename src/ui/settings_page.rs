@@ -348,14 +348,32 @@ fn text_width(value: &str, size: f32) -> f32 {
     })
     .min_width()
 }
+// Figma control geometry: 20px tall, value text 10px in from the left, and a
+// 9x6 chevron 10px from the right edge. The SVG adds 1px of stroke overhang.
+const CONTROL_HEIGHT: f32 = 20.;
+const CONTROL_PADDING: f32 = 10.;
+const CHEVRON_GAP: f32 = 5.;
+const CHEVRON_WIDTH: f32 = 11.0001;
+
+/// Design width of a choice, widened only when the longest option would run
+/// into the chevron (Figma's 80px Caret Style box fits "Line", not "Underline").
+fn choice_width(design: f32, choices: &[String], scale: Scale) -> f32 {
+    let longest = choices
+        .iter()
+        .map(|choice| text_width(choice, 12. * scale.text))
+        .fold(0., f32::max);
+    let needed = longest + (2. * CONTROL_PADDING - 1. + CHEVRON_GAP + CHEVRON_WIDTH) * scale.text;
+    (design * scale.x).max(needed.ceil())
+}
 fn choice<'a>(
     options: &'a combo_box::State<String>,
     selected: &'a str,
     change: fn(String) -> Event,
+    design_width: f32,
     scale: Scale,
 ) -> Element<'a, Message> {
-    let width = 161. * scale.x;
-    let left = ((width - text_width(selected, 12. * scale.text)) / 2.).max(5. * scale.text);
+    let width = choice_width(design_width, options.options(), scale);
+    let vertical = (CONTROL_HEIGHT - 12. * 1.25) / 2. * scale.text;
     let selected = selected.to_owned();
     let input = combo_box(options, &selected, Some(&selected), move |value| {
         message(change(value))
@@ -365,10 +383,10 @@ fn choice<'a>(
     .line_height(1.25)
     .width(width)
     .padding(Padding {
-        top: 2. * scale.text,
-        bottom: 2. * scale.text,
-        left,
-        right: 15. * scale.text,
+        top: vertical,
+        bottom: vertical,
+        left: CONTROL_PADDING * scale.text,
+        right: (CONTROL_PADDING - 1. + CHEVRON_GAP + CHEVRON_WIDTH) * scale.text,
     })
     .input_style(move |_, status| input_style(theme::palette().background, 8. * scale.text, status))
     .menu_style(|_| iced::widget::overlay::menu::Style {
@@ -383,14 +401,14 @@ fn choice<'a>(
         svg(svg::Handle::from_memory(include_bytes!(
             "../../assets/icons/settings-chevron.svg"
         )))
-        .width(11.0001 * scale.text)
+        .width(CHEVRON_WIDTH * scale.text)
         .height(7.33339 * scale.text),
     )
     .width(width)
-    .height(19. * scale.text)
+    .height(CONTROL_HEIGHT * scale.text)
     .align_x(iced::Right)
     .align_y(iced::Center)
-    .padding(Padding::ZERO.right(8. * scale.text));
+    .padding(Padding::ZERO.right((CONTROL_PADDING - 1.) * scale.text));
     stack![super::settings_choice::wrap(input), arrow].into()
 }
 
@@ -429,20 +447,31 @@ fn section<'a>(
                 .size(12. * scale.text)
                 .line_height(1.25)
                 .align_x(iced::alignment::Horizontal::Center)
-                .padding([2. * scale.text, 5. * scale.text])
-                .width(161. * scale.x)
+                .padding([
+                    (CONTROL_HEIGHT - 12. * 1.25) / 2. * scale.text,
+                    5. * scale.text,
+                ])
+                .width(160. * scale.x)
                 .style(move |_, status| {
                     input_style(theme::palette().background, 8. * scale.text, status)
                 })
                 .into(),
-            (Category::General, _) => {
-                choice(&state.families, &state.family, Event::FontFamily, scale)
-            }
-            (Category::Caret, _) => choice(&state.carets, &state.caret, Event::Caret, scale),
-            (Category::Theme, _) => {
-                choice(&state.themes, &state.selected_theme, Event::Theme, scale)
-            }
-            (Category::Sound, _) => choice(&state.sounds, &state.sound, Event::Sound, scale),
+            (Category::General, _) => choice(
+                &state.families,
+                &state.family,
+                Event::FontFamily,
+                160.,
+                scale,
+            ),
+            (Category::Caret, _) => choice(&state.carets, &state.caret, Event::Caret, 80., scale),
+            (Category::Theme, _) => choice(
+                &state.themes,
+                &state.selected_theme,
+                Event::Theme,
+                160.,
+                scale,
+            ),
+            (Category::Sound, _) => choice(&state.sounds, &state.sound, Event::Sound, 78., scale),
         };
         rows = rows.push(
             container(
@@ -562,11 +591,11 @@ pub fn view(state: &State) -> Element<'_, Message> {
             container(
                 text("Save")
                     .font(theme::SAVE_FONT)
-                    .size(20. * scale.text)
+                    .size(16. * scale.text)
                     .line_height(1.25),
             )
-            .center_x(100. * scale.x)
-            .center_y(33. * scale.y),
+            .center_x(52. * scale.x)
+            .center_y(24. * scale.y),
         )
         .padding(0)
         .on_press(message(Event::Save))
@@ -574,12 +603,12 @@ pub fn view(state: &State) -> Element<'_, Message> {
             background: Some(theme::palette().background.into()),
             text_color: theme::palette().correct,
             border: Border {
-                color: theme::palette().pending,
-                width: if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                    1.
+                color: if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+                    theme::palette().correct
                 } else {
-                    0.
+                    theme::palette().pending
                 },
+                width: 1.,
                 radius: (8. * scale.text).into(),
             },
             ..Default::default()
@@ -597,11 +626,11 @@ pub fn view(state: &State) -> Element<'_, Message> {
                         theme::palette().incorrect
                     },
                 ))
-                .width(410. * scale.x)
-                .height(33. * scale.y)
+                .width(458. * scale.x)
+                .height(24. * scale.y)
                 .into()
             }
-            None => Space::new().width(410. * scale.x).into(),
+            None => Space::new().width(458. * scale.x).into(),
         };
         let footer = row![status, save]
             .spacing(10. * scale.x)
@@ -629,6 +658,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
             .center_x(Fill)
             .center_y(Fill),
             chrome::brand(),
+            chrome::restart_hint(1.),
             container(home).padding(Padding::ZERO.left(50).top(30)),
         ]
         .width(Fill)

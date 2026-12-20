@@ -27,7 +27,7 @@ To change your picture, hover over it on Dashboard and click the pencil, then ch
 
 ## Settings
 
-Click the cog next to your name, or press Ctrl+, to open Settings. Choose font size (8–48), caret style (Line, Block or Underline) and theme (Dracula, Gruvbox or VSCode), and whether a key press sound plays while you type, then click Save. The sound setting applies right away; the others take effect the next time you start Typerr.
+Click the cog next to your name, or press Ctrl+, to open Settings. Choose font size (8–48), caret style (Line, Block or Underline) and theme (Dracula, Gruvbox or VSCode), and whether a key press sound plays while you type, then click Save. The sound setting applies right away; the others take effect the next time you start Typerr. Press Tab to leave Settings and start a new test; Shift+Tab moves between the fields.
 
 You can also edit `settings.json` directly, using the keys `font-size`, `caret-style`, `theme` and `sound` (`true` or `false`). Typerr reads the first file it finds in this order: your user settings file (`%LOCALAPPDATA%\typerr\settings.json`), a `settings.json` in the folder you launch from, then the one next to `typerr.exe`. If the bundled file can't be written, your changes are saved to the user settings file. Invalid JSON is reported and never overwritten.
 
