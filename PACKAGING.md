@@ -1,6 +1,6 @@
 # Packaging
 
-All packaging runs on native Arch Linux x86_64. The scripts read the version from `Cargo.toml` (2.2.0 at the time of writing; `<version>` below). They never install or publish anything.
+All packaging runs on native Arch Linux x86_64. The scripts read the version from `Cargo.toml` (2.3.0 at the time of writing; `<version>` below). They never install or publish anything.
 
 ## Formats
 
