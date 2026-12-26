@@ -26,13 +26,22 @@ scores.db-wal
 scores.db-shm
 
 # Embed the static typing, account, and Dashboard faces; retain their license and README.
-/assets/fonts/Google_Sans_Code/*.ttf
-/assets/fonts/Google_Sans_Code/static/*.ttf
-!/assets/fonts/Google_Sans_Code/static/GoogleSansCode-Regular.ttf
-!/assets/fonts/Google_Sans_Code/static/GoogleSansCode-SemiBoldItalic.ttf
-!/assets/fonts/Google_Sans_Code/static/GoogleSansCode-Italic.ttf
-!/assets/fonts/Google_Sans_Code/static/GoogleSansCode-Medium.ttf
-!/assets/fonts/Google_Sans_Code/static/GoogleSansCode-SemiBold.ttf
-!/assets/fonts/Google_Sans_Code/static/GoogleSansCode-Light.ttf
+/assets/fonts/Google-Sans-Code/*.ttf
+/assets/fonts/Google-Sans-Code/static/*.ttf
+!/assets/fonts/Google-Sans-Code/static/GoogleSansCode-Regular.ttf
+!/assets/fonts/Google-Sans-Code/static/GoogleSansCode-SemiBoldItalic.ttf
+!/assets/fonts/Google-Sans-Code/static/GoogleSansCode-Italic.ttf
+!/assets/fonts/Google-Sans-Code/static/GoogleSansCode-Medium.ttf
+!/assets/fonts/Google-Sans-Code/static/GoogleSansCode-SemiBold.ttf
+!/assets/fonts/Google-Sans-Code/static/GoogleSansCode-Light.ttf
 
-!/assets/fonts/Google_Sans_Code/static/GoogleSansCode-Bold.ttf
+!/assets/fonts/Google-Sans-Code/static/GoogleSansCode-Bold.ttf
+
+# Embed only the Regular face of each selectable typing font.
+/assets/fonts/Jet-Brains-Mono/*.ttf
+/assets/fonts/Jet-Brains-Mono/static/*.ttf
+!/assets/fonts/Jet-Brains-Mono/static/JetBrainsMono-Regular.ttf
+/assets/fonts/Ibm-Plex-Mono/*.ttf
+!/assets/fonts/Ibm-Plex-Mono/IBMPlexMono-Regular.ttf
+/assets/fonts/Dm-Mono/*.ttf
+!/assets/fonts/Dm-Mono/DMMono-Regular.ttf

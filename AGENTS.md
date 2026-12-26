@@ -49,7 +49,7 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 | `build.rs` | Validates `themes/*.json` and generates colour constants; Windows icon/version resource via `llvm-rc` |
 | `themes/` | Dracula, Gruvbox, VSCode palettes (shared schema; sources in `themes/README.md`) |
 | `sounds/` | Embedded key press sound (Mixkit free sound effect) |
-| `assets/` | Embedded fonts (Google Sans Code, Jomhuria, with OFL notices), icons/SVGs, word list |
+| `assets/` | Embedded fonts (Google Sans Code, Jomhuria, and the typing fonts JetBrains Mono, IBM Plex Mono, DM Mono, with OFL notices), icons/SVGs, word list |
 | `tests/` | `session_layout.rs` (engine + layout + viewport), `score_storage.rs` (SQLite) |
 | `packaging/` | Build/package scripts, PKGBUILD, NSIS script, notices, shipped user READMEs, release notes |
 | `design_references/` | PNG renders of each page; used together with the Figma file |
@@ -77,7 +77,7 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 - Dashboard data (summary, eight bests, histogram, 12-month UTC activity, history plot) is read in one worker transaction, queued after pending saves. Missing data shows N/A; no data is ever fabricated.
 
 **Settings and profile**
-- `settings.json` keys: `font-size` (8–48, default 16), `font-family`, `caret-style`, `theme` (Dracula/Gruvbox/VSCode, case-insensitive, default Dracula), `sound`, `name` (1–16 chars), and `course` (`mode`, `words`, `seconds`, `punctuation`, `numbers`). Unknown keys are preserved.
+- `settings.json` keys: `font-size` (8–48, default 16), `font-family` (typing text only: Google Sans Code/JetBrains Mono/IBM Plex Mono/DM Mono, case-insensitive, default Google Sans Code), `caret-style`, `theme` (Dracula/Gruvbox/VSCode, case-insensitive, default Dracula), `sound`, `name` (1–16 chars), and `course` (`mode`, `words`, `seconds`, `punctuation`, `numbers`). Unknown keys are preserved.
 - Lookup order: user config file, then working directory, then beside the executable. Writes are atomic; if the original location is unwritable, a merged copy goes to the user config dir. Never overwrite malformed JSON.
 - Settings page edits apply only on Save, and take effect after restart, except `sound`, which applies on Save. When on, each printable key or Backspace on the Typing page plays the clip (overlapping, never blocking input); an audio device failure is logged once and typing continues silently. Course choices save automatically when a control changes them, never on typing or redraws.
 - The avatar is saved as a 512 × 512 `avatar.png` in the user config dir; inputs are capped (20 MiB, 8192 px per axis).

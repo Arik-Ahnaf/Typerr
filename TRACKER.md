@@ -35,3 +35,8 @@
 - **Files:** src/ui/settings_page.rs, src/ui/page_host.rs, packaging/README.md, packaging/windows/README.md
 - **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` clean; new `settings_tab` unit test passes; `cargo test` 3 failures are the known root-container read-only tests. Launched under Xvfb (X11, isolated XDG dirs) at 700×400 and inspected screenshots of General/Caret/Sound sections and the open Caret menu; Tab opens a fresh Typing test. Not checked on Wayland or Windows.
 - **Limitations:** Forward keyboard focus traversal on Settings is gone. Save's border uses the theme's pending colour, not the design's #666666. Section spacing stays a uniform 120px (design: 120/107/127). `design_references/Settings Page.png` is not yet re-exported from FigCraft.
+
+## 2026-12-26 11:13 +06 — Selectable typing fonts
+- **What:** Settings "Font family" now offers JetBrains Mono, IBM Plex Mono and DM Mono beside Google Sans Code. The choice applies to the typing text only (the rest of the UI keeps Google Sans Code) and, like font size, after a restart. Only each font's Regular face is embedded and tracked. The Google Sans Code folder was renamed to `Google-Sans-Code`.
+- **Files:** src/settings.rs, src/main.rs, src/ui/typing_panel.rs, src/ui/settings_page.rs, assets/fonts/, .gitignore, packaging (notices, READMEs)
+- **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` clean; `cargo test` 148 passed. Launched the debug build under a virtual KWin/XWayland session with isolated XDG dirs: inspected screenshots of the typing page in all four fonts, and picked and saved a font through the Settings menu. Packaging scripts and Windows not run.

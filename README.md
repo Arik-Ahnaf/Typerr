@@ -25,7 +25,7 @@
 - **Detailed results.** After each test you get your WPM, raw WPM, accuracy, consistency and time, plus a graph of your speed over the test. Choose **Next** for new text or **Retry** to repeat the same text.
 - **Personal dashboard.** See your lifetime stats, personal bests for every mode, a 12-month activity calendar, an all-time WPM chart, and a history of every test that you can filter by date, mode and options.
 - **Your profile.** Pick a name and a profile picture.
-- **Make it yours.** Choose a font size, a caret style (Line, Block or Underline) and a theme (Dracula, Gruvbox or VSCode).
+- **Make it yours.** Choose a font size, a font (Google Sans Code, JetBrains Mono, IBM Plex Mono or DM Mono), a caret style (Line, Block or Underline) and a theme (Dracula, Gruvbox or VSCode).
 - **Works offline.** Your results stay on your computer. When you're online, Typerr lets you know when a new version is out and can update itself.
 
 ## Download
