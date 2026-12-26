@@ -120,7 +120,7 @@ fn text_definition(
         bounds,
         size: settings.font_size.into(),
         line_height: text::LineHeight::Absolute(settings.line_height().into()),
-        font: theme::FONT,
+        font: iced::Font::with_name(settings.font_family.name()),
         align_x: text::Alignment::Left,
         align_y: alignment::Vertical::Top,
         shaping: text::Shaping::Basic,

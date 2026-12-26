@@ -58,6 +58,41 @@ impl CaretStyle {
     }
 }
 
+/// Bundled face for the typing text; the rest of the UI keeps Google Sans Code.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FontFamily {
+    #[default]
+    GoogleSansCode,
+    JetBrainsMono,
+    IbmPlexMono,
+    DmMono,
+}
+
+impl FontFamily {
+    pub const ALL: [Self; 4] = [
+        Self::GoogleSansCode,
+        Self::JetBrainsMono,
+        Self::IbmPlexMono,
+        Self::DmMono,
+    ];
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|family| value.eq_ignore_ascii_case(family.name()))
+    }
+
+    /// Settings value, menu label, and the family name inside the font file.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::GoogleSansCode => "Google Sans Code",
+            Self::JetBrainsMono => "JetBrains Mono",
+            Self::IbmPlexMono => "IBM Plex Mono",
+            Self::DmMono => "DM Mono",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
@@ -134,6 +169,7 @@ impl Course {
 #[derive(Debug, Clone, Copy)]
 pub struct Settings {
     pub font_size: f32,
+    pub font_family: FontFamily,
     pub theme: Theme,
     pub caret_style: CaretStyle,
     pub sound: bool,
@@ -143,6 +179,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             font_size: 16.0,
+            font_family: FontFamily::default(),
             theme: Theme::default(),
             caret_style: CaretStyle::default(),
             sound: false,
@@ -190,6 +227,11 @@ impl Settings {
         }
         Ok(Self {
             font_size: font_size as f32,
+            font_family: object
+                .get("font-family")
+                .and_then(serde_json::Value::as_str)
+                .and_then(FontFamily::parse)
+                .unwrap_or_default(),
             theme,
             caret_style: object
                 .get("caret-style")
@@ -288,6 +330,33 @@ mod tests {
             assert_eq!(settings.font_size, 24.);
         }
         assert_eq!(Settings::parse("{}").unwrap().caret_style, CaretStyle::Line);
+    }
+
+    #[test]
+    fn font_families_parse_and_round_trip_through_saved_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for family in FontFamily::ALL {
+            for name in [family.name().to_owned(), family.name().to_lowercase()] {
+                fs::write(&path, serde_json::json!({"font-family": name}).to_string()).unwrap();
+                let mut profile = Profile::at(path.clone(), None);
+                let parameters = profile.parameters().unwrap();
+                assert_eq!(parameters.font_family, family.name());
+                profile.save_parameters(&parameters).unwrap();
+                assert_eq!(
+                    Settings::parse(&fs::read_to_string(&path).unwrap())
+                        .unwrap()
+                        .font_family,
+                    family
+                );
+            }
+        }
+        for value in ["null", "42", r#""unknown""#] {
+            let settings =
+                Settings::parse(&format!(r#"{{"font-family":{value},"font-size":24}}"#)).unwrap();
+            assert_eq!(settings.font_family, FontFamily::GoogleSansCode);
+            assert_eq!(settings.font_size, 24.);
+        }
     }
 
     #[test]
@@ -432,9 +501,9 @@ impl Profile {
         if let Some(value) = object
             .get("font-family")
             .and_then(serde_json::Value::as_str)
-            && value == "Google Sans Code"
+            && let Some(family) = FontFamily::parse(value)
         {
-            parameters.font_family = value.into();
+            parameters.font_family = family.name().into();
         }
         if let Some(value) = object
             .get("caret-style")
@@ -456,7 +525,7 @@ impl Profile {
 
     pub fn save_parameters(&mut self, parameters: &Parameters) -> Result<(), String> {
         if !(8.0..=48.0).contains(&parameters.font_size)
-            || parameters.font_family != "Google Sans Code"
+            || FontFamily::parse(&parameters.font_family).is_none()
             || !["Line", "Block", "Underline"].contains(&parameters.caret_style.as_str())
             || Theme::parse(&parameters.theme).is_none()
         {
@@ -507,7 +576,7 @@ impl Default for Parameters {
     fn default() -> Self {
         Self {
             font_size: 16.,
-            font_family: "Google Sans Code".into(),
+            font_family: FontFamily::default().name().into(),
             caret_style: "Line".into(),
             theme: "Dracula".into(),
             sound: false,

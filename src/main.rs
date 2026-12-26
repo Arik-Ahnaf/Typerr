@@ -56,34 +56,40 @@ fn main() -> iced::Result {
     )
     .title(concat!("Typerr — ", env!("CARGO_PKG_VERSION")))
     .font(
-        include_bytes!("../assets/fonts/Google_Sans_Code/static/GoogleSansCode-Regular.ttf")
+        include_bytes!("../assets/fonts/Google-Sans-Code/static/GoogleSansCode-Regular.ttf")
             .as_slice(),
     )
     .font(
-        include_bytes!("../assets/fonts/Google_Sans_Code/static/GoogleSansCode-SemiBoldItalic.ttf")
+        include_bytes!("../assets/fonts/Google-Sans-Code/static/GoogleSansCode-SemiBoldItalic.ttf")
             .as_slice(),
     )
     .font(
-        include_bytes!("../assets/fonts/Google_Sans_Code/static/GoogleSansCode-Bold.ttf")
+        include_bytes!("../assets/fonts/Google-Sans-Code/static/GoogleSansCode-Bold.ttf")
             .as_slice(),
     )
     .default_font(ui::theme::FONT)
     .font(
-        include_bytes!("../assets/fonts/Google_Sans_Code/static/GoogleSansCode-Italic.ttf")
+        include_bytes!("../assets/fonts/Google-Sans-Code/static/GoogleSansCode-Italic.ttf")
             .as_slice(),
     )
     .font(
-        include_bytes!("../assets/fonts/Google_Sans_Code/static/GoogleSansCode-Medium.ttf")
+        include_bytes!("../assets/fonts/Google-Sans-Code/static/GoogleSansCode-Medium.ttf")
             .as_slice(),
     )
     .font(
-        include_bytes!("../assets/fonts/Google_Sans_Code/static/GoogleSansCode-SemiBold.ttf")
+        include_bytes!("../assets/fonts/Google-Sans-Code/static/GoogleSansCode-SemiBold.ttf")
             .as_slice(),
     )
     .font(
-        include_bytes!("../assets/fonts/Google_Sans_Code/static/GoogleSansCode-Light.ttf")
+        include_bytes!("../assets/fonts/Google-Sans-Code/static/GoogleSansCode-Light.ttf")
             .as_slice(),
     )
+    .font(
+        include_bytes!("../assets/fonts/Jet-Brains-Mono/static/JetBrainsMono-Regular.ttf")
+            .as_slice(),
+    )
+    .font(include_bytes!("../assets/fonts/Ibm-Plex-Mono/IBMPlexMono-Regular.ttf").as_slice())
+    .font(include_bytes!("../assets/fonts/Dm-Mono/DMMono-Regular.ttf").as_slice())
     .font(include_bytes!("../assets/fonts/Jomhuria/Jomhuria-Regular.ttf").as_slice())
     .window(iced::window::Settings {
         size: window_size,
