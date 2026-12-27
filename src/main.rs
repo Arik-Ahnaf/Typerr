@@ -85,6 +85,30 @@ fn main() -> iced::Result {
             .as_slice(),
     )
     .font(
+        include_bytes!(
+            "../assets/fonts/Google-Sans-Code/static/GoogleSansCode_Proportional-Regular.ttf"
+        )
+        .as_slice(),
+    )
+    .font(
+        include_bytes!(
+            "../assets/fonts/Google-Sans-Code/static/GoogleSansCode_Proportional-Medium.ttf"
+        )
+        .as_slice(),
+    )
+    .font(
+        include_bytes!(
+            "../assets/fonts/Google-Sans-Code/static/GoogleSansCode_Proportional-SemiBold.ttf"
+        )
+        .as_slice(),
+    )
+    .font(
+        include_bytes!(
+            "../assets/fonts/Google-Sans-Code/static/GoogleSansCode_Proportional-Bold.ttf"
+        )
+        .as_slice(),
+    )
+    .font(
         include_bytes!("../assets/fonts/Jet-Brains-Mono/static/JetBrainsMono-Regular.ttf")
             .as_slice(),
     )

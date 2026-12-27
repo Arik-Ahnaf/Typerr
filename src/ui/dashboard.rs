@@ -444,11 +444,11 @@ pub fn view<'a>(
         let content = scale.content();
         let avatar_center = scale.point(Point::new(95., 125.));
         let avatar = super::picture_prompt::avatar(avatar, 80. * content);
-        // Keep the greeting right of the centered hint, past the 20px settings
+        // Keep the greeting right of the centered hint, past the 24px settings
         // button, its 10px gap, and the 70px page margin. Narrow windows put the
         // name on its own line instead of shrinking the text too far.
         let greeting_width =
-            (size.width / 2. - chrome::HINT_CLEARANCE * header_scale - 100.).max(1.);
+            (size.width / 2. - (chrome::HINT_CLEARANCE + 24.) * header_scale - 80.).max(1.);
         let greeting_base = 20. * header_scale;
         let fitted =
             |value: &str| fitted_size(value, theme::USER_FONT, greeting_base, greeting_width);
@@ -468,7 +468,7 @@ pub fn view<'a>(
                 .color(theme::palette().orange)
         });
         let account = container(
-            iced::widget::row![chrome::settings_button(true, 25.), greeting]
+            iced::widget::row![chrome::settings_button(true, 25., header_scale), greeting]
                 .spacing(10)
                 .align_y(iced::Center),
         )

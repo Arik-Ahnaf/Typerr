@@ -34,6 +34,10 @@ scores.db-shm
 !/assets/fonts/Google-Sans-Code/static/GoogleSansCode-Medium.ttf
 !/assets/fonts/Google-Sans-Code/static/GoogleSansCode-SemiBold.ttf
 !/assets/fonts/Google-Sans-Code/static/GoogleSansCode-Light.ttf
+!/assets/fonts/Google-Sans-Code/static/GoogleSansCode_Proportional-Regular.ttf
+!/assets/fonts/Google-Sans-Code/static/GoogleSansCode_Proportional-Medium.ttf
+!/assets/fonts/Google-Sans-Code/static/GoogleSansCode_Proportional-SemiBold.ttf
+!/assets/fonts/Google-Sans-Code/static/GoogleSansCode_Proportional-Bold.ttf
 
 !/assets/fonts/Google-Sans-Code/static/GoogleSansCode-Bold.ttf
 

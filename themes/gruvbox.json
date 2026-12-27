@@ -25,6 +25,8 @@
     "INCORRECT": "red",
     "CYAN": "cyan",
     "BLUE": "blue",
-    "ORANGE": "orange"
+    "ORANGE": "orange",
+    "PURPLE": "purple",
+    "SKY": "blue"
   }
 }

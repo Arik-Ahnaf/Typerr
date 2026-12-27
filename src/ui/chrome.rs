@@ -22,9 +22,10 @@ fn control(
     active: bool,
     action: Option<Message>,
     opacity: f32,
+    width: f32,
     scale: f32,
 ) -> Element<'static, Message> {
-    let glyph = icon(bytes, 20.0 * scale, 20.0 * scale)
+    let glyph = icon(bytes, 24. * scale, 24. * scale)
         .opacity(opacity)
         .style(move |_, _| svg::Style {
             color: Some(if active {
@@ -33,21 +34,26 @@ fn control(
                 theme::palette().pending
             }),
         });
-    button(container(glyph).center_x(35. * scale).center_y(30. * scale))
-        .padding(0)
-        .on_press_maybe(action)
-        .style(|_, _| button::Style::default())
-        .into()
+    button(
+        container(glyph)
+            .center_x(width * scale)
+            .center_y(30. * scale),
+    )
+    .padding(0)
+    .on_press_maybe(action)
+    .style(|_, _| button::Style::default())
+    .into()
 }
 
 fn group(
     left: Element<'static, Message>,
     right: Element<'static, Message>,
     opacity: f32,
+    padding: f32,
     scale: f32,
 ) -> Element<'static, Message> {
     container(row![left, right])
-        .padding([0., 5. * scale])
+        .padding([0., padding * scale])
         .style(move |_| container::Style {
             background: Some(theme::alpha(theme::palette().control_background, opacity).into()),
             border: iced::Border::default().rounded(8. * scale),
@@ -101,29 +107,63 @@ pub(super) fn home_button(scale: f32) -> iced::widget::Button<'static, Message> 
         .style(|_, _| button::Style::default())
 }
 
-pub(super) fn settings_button(enabled: bool, height: f32) -> Element<'static, Message> {
-    let cog = svg(svg::Handle::from_memory(include_bytes!(
-        "../../assets/icons/fa-cog.svg"
-    )))
-    .width(20)
-    .height(20)
-    .style(|_, _| svg::Style {
-        color: Some(theme::palette().pending),
-    });
+/// Header icon beside the account name, 24px like the design at scale 1.
+fn header_button(
+    bytes: &'static [u8],
+    tip: &'static str,
+    action: Option<Message>,
+    opacity: f32,
+    height: f32,
+    scale: f32,
+) -> Element<'static, Message> {
+    let size = 24. * scale;
+    let glyph = icon(bytes, size, size)
+        .opacity(opacity)
+        .style(|_, _| svg::Style {
+            color: Some(theme::palette().pending),
+        });
     tooltip(
-        button(container(cog).center_x(20).center_y(height))
+        button(container(glyph).center_x(size).center_y(height.max(size)))
             .padding(0)
-            .on_press_maybe(enabled.then_some(Message::OpenSettings))
+            .on_press_maybe(action)
             .style(|_, status| button::Style {
                 background: matches!(status, button::Status::Hovered | button::Status::Pressed)
                     .then_some(theme::palette().control_background.into()),
                 border: iced::Border::default().rounded(4),
                 ..Default::default()
             }),
-        "Settings (Ctrl+,)",
+        tip,
         tooltip::Position::Bottom,
     )
     .into()
+}
+
+pub(super) fn settings_button(enabled: bool, height: f32, scale: f32) -> Element<'static, Message> {
+    header_button(
+        include_bytes!("../../assets/icons/fa-cog.svg"),
+        "Settings (Ctrl+,)",
+        enabled.then_some(Message::OpenSettings),
+        1.,
+        height,
+        scale,
+    )
+}
+
+/// Typing page only; fades out as the Score page fades in.
+fn multiplayer_button(
+    enabled: bool,
+    opacity: f32,
+    height: f32,
+    scale: f32,
+) -> Element<'static, Message> {
+    header_button(
+        include_bytes!("../../assets/icons/multiplayer.svg"),
+        "Multiplayer",
+        enabled.then_some(Message::Multiplayer(super::multiplayer::Event::Open)),
+        opacity,
+        height,
+        scale,
+    )
 }
 
 /// Shared Dashboard and Settings entry points, disabled during completion fades.
@@ -135,9 +175,9 @@ pub fn scaled_user_name(
     hint_opacity: f32,
 ) -> Element<'_, Message> {
     responsive(move |size| {
-        // Leave the centered Score hint clear even with a 16-character name.
-        let width =
-            (size.width / 2. - (188. + 22. * hint_opacity) * scale).clamp(70., 200. * scale);
+        // Leave the centered mode controls and Score hint clear even with a
+        // 16-character name. The margin outside the name does not scale.
+        let width = (size.width / 2. - 50. - 162. * scale).clamp(70., 200. * scale);
         let account = button(
             container(
                 text(name)
@@ -168,11 +208,22 @@ pub fn scaled_user_name(
             },
             ..Default::default()
         });
-        container(row![settings_button(enabled, height), account].spacing(10))
-            .padding(iced::Padding::ZERO.top(30).right(50))
-            .align_x(iced::Right)
-            .width(Fill)
-            .into()
+        let multiplayer = (hint_opacity < 1.).then(|| {
+            row![
+                multiplayer_button(enabled, 1. - hint_opacity, height, scale),
+                Space::new().width(11. * scale)
+            ]
+        });
+        container(row![
+            multiplayer,
+            settings_button(enabled, height, scale),
+            Space::new().width(8.5 * scale),
+            account
+        ])
+        .padding(iced::Padding::ZERO.top(30).right(50))
+        .align_x(iced::Right)
+        .width(Fill)
+        .into()
     })
     .into()
 }
@@ -236,16 +287,19 @@ pub fn header(
                 options.punctuation,
                 enabled.then_some(Message::TogglePunctuation),
                 opacity,
+                35.,
                 scale
             ),
             control(
-                include_bytes!("../../assets/icons/hash.svg"),
+                include_bytes!("../../assets/icons/numbers.svg"),
                 options.numbers,
                 enabled.then_some(Message::ToggleNumbers),
                 opacity,
+                35.,
                 scale
             ),
             opacity,
+            5.,
             scale,
         ),
         group(
@@ -266,6 +320,7 @@ pub fn header(
                 scale
             ),
             opacity,
+            10.,
             scale,
         ),
     ]
@@ -310,6 +365,7 @@ fn mode_control(
         active,
         enabled.then_some(Message::SelectMode(mode)),
         opacity,
+        30.,
         scale,
     );
     if enabled {
@@ -378,7 +434,6 @@ fn label(
 
 fn connection(
     bytes: &'static [u8],
-    width: f32,
     name: &'static str,
     url: &'static str,
     opacity: f32,
@@ -387,7 +442,7 @@ fn connection(
 ) -> Element<'static, Message> {
     button(
         row![
-            icon(bytes, width * scale, 16.0 * scale)
+            icon(bytes, 20. * scale, 20. * scale)
                 .opacity(opacity)
                 .style(move |_, _| svg::Style {
                     color: Some(if name == "Github" {
@@ -398,7 +453,7 @@ fn connection(
                 }),
             label(name, scale)
         ]
-        .spacing(5. * scale)
+        .spacing(3. * scale)
         .align_y(iced::Center),
     )
     .padding(0)
@@ -421,7 +476,6 @@ pub fn footer(opacity: f32, enabled: bool, scale: f32) -> Element<'static, Messa
     let links = row![
         connection(
             include_bytes!("../../assets/icons/github-logo.svg"),
-            16.0,
             "Github",
             "https://github.com/Arik-Ahnaf/Typerr",
             opacity,
@@ -430,7 +484,6 @@ pub fn footer(opacity: f32, enabled: bool, scale: f32) -> Element<'static, Messa
         ),
         connection(
             include_bytes!("../../assets/icons/twitter-logo.svg"),
-            19.0,
             "Twitter",
             "https://x.com/ArikAhnaf1",
             opacity,
@@ -439,7 +492,6 @@ pub fn footer(opacity: f32, enabled: bool, scale: f32) -> Element<'static, Messa
         ),
         connection(
             include_bytes!("../../assets/icons/discord-logo.svg"),
-            15.0,
             "Discord",
             "https://discord.gg/FYehF2KCw4",
             opacity,
@@ -451,8 +503,8 @@ pub fn footer(opacity: f32, enabled: bool, scale: f32) -> Element<'static, Messa
     let version = row![
         icon(
             include_bytes!("../../assets/icons/fa-branch.svg"),
-            12.0 * scale,
-            16.0 * scale
+            20. * scale,
+            20. * scale
         )
         .opacity(opacity)
         .style(|_, _| svg::Style {
@@ -461,13 +513,13 @@ pub fn footer(opacity: f32, enabled: bool, scale: f32) -> Element<'static, Messa
         label(concat!("V", env!("CARGO_PKG_VERSION")), scale)
             .color(theme::alpha(theme::palette().correct, opacity))
     ]
-    .spacing(5. * scale)
+    .spacing(2. * scale)
     .align_y(iced::Center);
     let palette = row![
         icon(
             include_bytes!("../../assets/icons/fa-pallet.svg"),
-            16.0 * scale,
-            16.0 * scale
+            20. * scale,
+            20. * scale
         )
         .opacity(opacity)
         .style(|_, _| svg::Style {
@@ -475,14 +527,14 @@ pub fn footer(opacity: f32, enabled: bool, scale: f32) -> Element<'static, Messa
         }),
         label(theme::palette().name, scale).color(theme::alpha(theme::palette().correct, opacity))
     ]
-    .spacing(5. * scale)
+    .spacing(2. * scale)
     .align_y(iced::Center);
-    container(row![links, Space::new().width(Fill), version, palette].spacing(10. * scale))
+    container(row![links, Space::new().width(Fill), version, palette].spacing(8. * scale))
         .padding(
             iced::Padding::ZERO
-                .left(20. * scale)
+                .left(18. * scale)
                 .right(20. * scale)
-                .bottom(22. * scale),
+                .bottom(20. * scale),
         )
         .width(Fill)
         .into()
