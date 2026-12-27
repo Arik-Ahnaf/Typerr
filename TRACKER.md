@@ -81,3 +81,9 @@
 - **Files:** src/ui/match_updater.rs, src/ui/multiplayer.rs, src/ui/multiplayer_score.rs, src/ui/chrome.rs, src/app/online.rs, src/app.rs, src/multiplayer.rs, server/src/, assets/icons/
 - **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass; 10 server tests pass. Against a local `wrangler dev`, three app instances without windows ran a refused join, two races, a leave and a disband, and `tests/multiplayer_server.rs` passed. Compared headless renders with the design at 700×400 and inspected 1001×501 and 1920×1080 renders. No live window, two-machine, Wayland or Windows check.
 - **Limitations:** The deployed race server does not have `disband` yet. Until it is redeployed, Disband is expected (from the code, not tested) to only remove the host and pass the role on.
+
+## 2026-12-28 00:13 +06 — Race server redeployed with disband
+- **What:** Deployed the `disband` message to the live race server with Tars's approval, so Disband now closes the lobby for everyone.
+- **Files:** none (deployment of server/)
+- **Verified:** `tests/multiplayer_server.rs` (race and disband) failed right after the deploy, when disband was still refused with 1008, then passed three times in a row against the deployed server from about a minute later.
+- **Limitations:** Still not checked between two separate machines or on Windows.
