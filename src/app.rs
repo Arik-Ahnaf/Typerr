@@ -755,7 +755,10 @@ impl App {
 
     fn page_content(&self) -> Element<'_, Message> {
         if self.page == Page::Settings {
-            return crate::ui::settings_page::view(&self.settings_page);
+            return crate::ui::settings_page::view(
+                &self.settings_page,
+                self.settings.line_height(),
+            );
         }
         if self.page == Page::Dashboard {
             return crate::ui::dashboard::view(
@@ -763,6 +766,7 @@ impl App {
                 self.user_name(),
                 &self.picture.avatar,
                 self.main.course(),
+                self.settings.line_height(),
             );
         }
         let opacity = self.page.score_opacity();
@@ -779,6 +783,7 @@ impl App {
                 &self.main.score,
                 opacity,
                 self.page == Page::Score && enabled,
+                self.settings.line_height(),
             ))
             .center_x(iced::Fill)
             .center_y(iced::Fill)
@@ -788,19 +793,16 @@ impl App {
             typing,
             score,
             iced::widget::responsive(move |size| {
-                let scale = if matches!(self.page, Page::Typing | Page::Transition { .. }) {
-                    crate::ui::sizing::Preset::for_typing(size, self.settings.line_height()).scale()
-                } else {
-                    1.
-                };
+                let scale = crate::ui::chrome::header_scale(size, self.settings.line_height());
                 stack![
                     Space::new().width(iced::Fill).height(iced::Fill),
-                    crate::ui::chrome::scaled_brand(scale),
+                    crate::ui::chrome::brand(scale),
                     crate::ui::chrome::scaled_user_name(
                         self.user_name(),
                         enabled && !matches!(self.page, Page::Transition { .. }),
                         (30. - 5. * opacity) * scale,
                         scale,
+                        opacity,
                     )
                 ]
                 .width(iced::Fill)
@@ -2486,5 +2488,68 @@ mod tests {
         }
         app.update(key(Key::Named(Named::Backspace), None, Modifiers::empty()));
         assert_eq!(app.main.monitor(), "1/50");
+    }
+
+    #[test]
+    fn branding_is_identical_on_every_page() {
+        use iced::advanced::{
+            Layout, layout, mouse,
+            renderer::{Headless, Renderer as _, Style},
+            widget::Tree,
+        };
+        let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            crate::ui::theme::FONT,
+            16.0.into(),
+            Some("tiny-skia"),
+        ))
+        .unwrap();
+        let mut app = App::default();
+        for (size, scale) in [
+            (iced::Size::new(700., 400.), 1.),
+            (iced::Size::new(1001., 501.), 1.25),
+            (iced::Size::new(1400., 800.), 1.5),
+            (iced::Size::new(1920., 1080.), 2.),
+        ] {
+            let bounds = iced::Rectangle::with_size(size);
+            let mut brands = Vec::new();
+            for page in [Page::Typing, Page::Score, Page::Dashboard, Page::Settings] {
+                app.page = page;
+                let mut view = app.view();
+                let mut tree = Tree::new(&view);
+                let node = view.as_widget_mut().layout(
+                    &mut tree,
+                    &renderer,
+                    &layout::Limits::new(size, size),
+                );
+                renderer.reset(bounds);
+                view.as_widget().draw(
+                    &tree,
+                    &mut renderer,
+                    &iced::Theme::Dark,
+                    &Style {
+                        text_color: crate::ui::theme::palette().correct,
+                    },
+                    Layout::new(&node),
+                    mouse::Cursor::Unavailable,
+                    &bounds,
+                );
+                let width = size.width as usize;
+                let pixels = renderer.screenshot(
+                    iced::Size::new(size.width as u32, size.height as u32),
+                    1.,
+                    crate::ui::theme::palette().background,
+                );
+                // Header rows holding the 127 x 28 artwork, 50px from the left.
+                let brand: Vec<u8> = (30..30 + (28. * scale) as usize)
+                    .flat_map(|y| {
+                        let start = (y * width + 50) * 4;
+                        pixels[start..start + (127. * scale) as usize * 4].to_vec()
+                    })
+                    .collect();
+                brands.push(brand);
+            }
+            assert!(brands[0].chunks(4).any(|pixel| pixel != &brands[0][..4]));
+            assert!(brands.iter().all(|brand| *brand == brands[0]), "{size:?}");
+        }
     }
 }

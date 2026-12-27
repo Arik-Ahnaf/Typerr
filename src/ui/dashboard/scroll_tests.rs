@@ -18,11 +18,13 @@ fn body_scrolls_at_each_preset_while_header_and_hit_targets_stay_fixed() {
         Size::new(1800., 1000.),
     ] {
         let scale = super::super::sizing::Preset::for_window(size).scale();
+        let header = header_height(chrome::header_scale(size, 20.));
         let mut view = view(
             None,
             "Eric",
             &picture.avatar,
             crate::settings::Course::default(),
+            20.,
         );
         let mut tree = Tree::new(&view);
         let node =
@@ -69,7 +71,7 @@ fn body_scrolls_at_each_preset_while_header_and_hit_targets_stay_fixed() {
         let before = capture(&view, &tree, &mut renderer);
         let avatar_center = Point::new(
             (size.width - 700. * scale) / 2. + 95. * scale,
-            HEADER_HEIGHT + 80. * scale,
+            header + 80. * scale,
         );
         let click = mouse::Event::ButtonPressed(mouse::Button::Left);
         assert!(
@@ -95,7 +97,7 @@ fn body_scrolls_at_each_preset_while_header_and_hit_targets_stay_fixed() {
             Point::new(size.width / 2., size.height - 50.),
         );
         let after = capture(&view, &tree, &mut renderer);
-        let header_bytes = size.width as usize * HEADER_HEIGHT as usize * 4;
+        let header_bytes = size.width as usize * header as usize * 4;
         assert_eq!(
             &before[..header_bytes],
             &after[..header_bytes],
