@@ -19,6 +19,8 @@ design's sky accent (#00AAFF).
 
 PURPLE and SKY fill the multiplayer modals' primary and Join buttons. SKY maps
 to main in Gruvbox and caret in VSCode, so the two buttons stay distinct.
+YELLOW marks first place on the multiplayer score page. VSCode maps it to caret,
+because its yellow key is the text color already used for second place.
 
 VSCode matches Monkeytype's
 [official vscode theme entry](https://github.com/monkeytypegame/monkeytype/blob/master/frontend/src/ts/constants/themes.ts):

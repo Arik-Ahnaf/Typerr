@@ -21,6 +21,7 @@ enum Page {
     Typing,
     Transition { started: Instant, now: Instant },
     Score,
+    MultiplayerScore,
     Dashboard,
     Settings,
 }
@@ -28,7 +29,7 @@ impl Page {
     fn score_opacity(self) -> f32 {
         match self {
             Self::Typing | Self::Dashboard | Self::Settings => 0.0,
-            Self::Score => 1.0,
+            Self::Score | Self::MultiplayerScore => 1.0,
             Self::Transition { started, now } => {
                 let t = (now.saturating_duration_since(started).as_secs_f32()
                     / FADE_DURATION.as_secs_f32())
@@ -141,6 +142,7 @@ pub enum Message {
     OpenSettings,
     Settings(crate::ui::settings_page::Event),
     Multiplayer(crate::ui::multiplayer::Event),
+    LobbyCode(String),
     ChoosePicture,
     ZoomPicture(f32),
     PanPicture(iced::Vector),
@@ -275,8 +277,10 @@ impl App {
 
     /// Update offers wait until no test is running and no other modal is open.
     fn poll_updater(&mut self) {
-        let safe = matches!(self.page, Page::Score | Page::Dashboard | Page::Settings)
-            || (self.page == Page::Typing && self.main.started.is_none());
+        let safe = matches!(
+            self.page,
+            Page::Score | Page::MultiplayerScore | Page::Dashboard | Page::Settings
+        ) || (self.page == Page::Typing && self.main.started.is_none());
         self.updater.poll(
             safe && !self.needs_name() && !self.picture.modal() && self.multiplayer.modal.is_none(),
         );
@@ -529,7 +533,10 @@ impl App {
         }
         match message {
             Message::OpenSettings
-                if matches!(self.page, Page::Typing | Page::Score | Page::Dashboard) =>
+                if matches!(
+                    self.page,
+                    Page::Typing | Page::Score | Page::MultiplayerScore | Page::Dashboard
+                ) =>
             {
                 self.main.amount_picker = None;
                 self.main.deadline = None;
@@ -566,7 +573,12 @@ impl App {
                     .show(Some(crate::ui::multiplayer::Modal::Choice));
             }
             Message::ChoosePicture if self.page == Page::Dashboard => self.picture.choose(),
-            Message::Dashboard if matches!(self.page, Page::Typing | Page::Score) => {
+            Message::Dashboard
+                if matches!(
+                    self.page,
+                    Page::Typing | Page::Score | Page::MultiplayerScore
+                ) =>
+            {
                 self.main.amount_picker = None;
                 self.dashboard = None;
                 self.dashboard_reply = self.score_writer.as_ref().map(ScoreWriter::dashboard);
@@ -578,11 +590,11 @@ impl App {
                 self.dashboard_reply = None;
                 self.page = Page::Typing;
             }
-            Message::Next if self.page == Page::Score => {
+            Message::Next if matches!(self.page, Page::Score | Page::MultiplayerScore) => {
                 self.main.restart();
                 self.page = Page::Typing;
             }
-            Message::Retry if self.page == Page::Score => {
+            Message::Retry if matches!(self.page, Page::Score | Page::MultiplayerScore) => {
                 self.main
                     .replace(self.main.session.target().iter().collect());
                 self.page = Page::Typing;
@@ -711,10 +723,15 @@ impl App {
 
     /// The open modal owns all input except window focus changes.
     fn handle_multiplayer(&mut self, message: Message) {
-        use crate::ui::multiplayer::{Event as Action, Lobby, Modal};
+        use crate::ui::multiplayer::{CODE_INPUT, Event as Action, Lobby, Modal};
+        use iced::widget::operation::focus;
         use keyboard::{Key, key::Named};
         let action = match message {
             Message::Multiplayer(action) => Some(action),
+            Message::LobbyCode(value) => {
+                self.multiplayer.edit_code(&value);
+                None
+            }
             Message::Native(Event::Window(window::Event::Focused)) => {
                 self.focused = true;
                 None
@@ -737,9 +754,16 @@ impl App {
                     Named::Escape => Some(Action::Close),
                     Named::Tab => {
                         self.multiplayer.move_focus(modifiers.shift());
+                        // Focusing an absent id releases the code field.
+                        let field = self.multiplayer.focused() == Some(Action::EditCode);
+                        self.settings_task = focus(if field { CODE_INPUT } else { "no-field" });
                         None
                     }
-                    Named::Enter | Named::Space => self.multiplayer.focused(),
+                    Named::Enter => match self.multiplayer.focused() {
+                        Some(Action::EditCode) => Some(Action::Join),
+                        focused => focused,
+                    },
+                    Named::Space => self.multiplayer.focused(),
                     _ => None,
                 }
             }
@@ -750,10 +774,29 @@ impl App {
             (Some(Action::Create), Some(Modal::Choice)) => {
                 self.multiplayer.show(Some(Modal::Lobby(Lobby::sample())));
             }
+            (Some(Action::Join), Some(Modal::Choice)) => {
+                self.multiplayer.show(Some(Modal::Join(String::new())));
+                self.settings_task = focus(CODE_INPUT);
+            }
+            // Until the backend can find lobbies, a complete code opens the sample one.
+            (Some(Action::Join), Some(Modal::Join(_))) => {
+                if let Some(code) = self.multiplayer.complete_code() {
+                    let lobby = Lobby {
+                        code: code.into(),
+                        ..Lobby::sample()
+                    };
+                    self.multiplayer.show(Some(Modal::Lobby(lobby)));
+                }
+            }
             (Some(Action::CopyCode), Some(Modal::Lobby(lobby))) => {
                 self.settings_task = iced::clipboard::write(lobby.code.clone());
             }
-            // Joining and starting a race wait for the multiplayer backend.
+            // Racing waits for the backend, so Start goes straight to sample results.
+            (Some(Action::Start), Some(Modal::Lobby(_))) => {
+                self.multiplayer.show(None);
+                self.multiplayer.results = crate::ui::multiplayer_score::sample();
+                self.page = Page::MultiplayerScore;
+            }
             _ => {}
         }
     }
@@ -842,13 +885,22 @@ impl App {
         let opacity = self.page.score_opacity();
         let enabled =
             !self.updater.visible && !self.needs_name() && self.multiplayer.modal.is_none();
-        let typing: Element<'_, Message> = if self.page == Page::Score {
-            Space::new().width(iced::Fill).height(iced::Fill).into()
-        } else {
-            self.typing_view(1.0 - opacity, self.page == Page::Typing && enabled)
-        };
+        let typing: Element<'_, Message> =
+            if matches!(self.page, Page::Score | Page::MultiplayerScore) {
+                Space::new().width(iced::Fill).height(iced::Fill).into()
+            } else {
+                self.typing_view(1.0 - opacity, self.page == Page::Typing && enabled)
+            };
         let score: Element<'_, Message> = if self.page == Page::Typing {
             Space::new().into()
+        } else if self.page == Page::MultiplayerScore {
+            crate::ui::multiplayer_score::view(
+                &self.multiplayer.results,
+                self.user_name(),
+                &self.picture.avatar,
+                enabled,
+                self.settings.line_height(),
+            )
         } else {
             container(crate::ui::score::view(
                 &self.main.score,
@@ -942,6 +994,10 @@ impl App {
             matches!(self.page, Page::Transition { .. }),
         )
         .text_input(self.needs_name())
+        .modal_input(matches!(
+            self.multiplayer.modal,
+            Some(crate::ui::multiplayer::Modal::Join(_))
+        ))
         .settings_input(
             self.page == Page::Settings
                 && !self.needs_name()
@@ -1465,7 +1521,6 @@ mod tests {
             Message::Dashboard,
             Message::OpenSettings,
             Message::SelectMode(Mode::Words),
-            Message::Multiplayer(Action::Join),
             key(Key::Character(",".into()), Some(","), Modifiers::CTRL),
             key(Key::Character("a".into()), Some("a"), Modifiers::empty()),
             press(Named::Backspace),
@@ -1483,8 +1538,6 @@ mod tests {
         app.update(press(Named::Enter));
         assert_eq!(app.multiplayer.modal, Some(Modal::Lobby(Lobby::sample())));
         assert_eq!(app.multiplayer.focused(), None);
-        app.update(Message::Multiplayer(Action::Start));
-        assert!(app.multiplayer.modal.is_some());
         app.update(key(Key::Named(Named::Tab), None, Modifiers::SHIFT));
         assert_eq!(app.multiplayer.focused(), Some(Action::CopyCode));
         app.update(press(Named::Escape));
@@ -1494,6 +1547,139 @@ mod tests {
         app.page = Page::Score;
         app.update(Message::Multiplayer(Action::Open));
         assert!(app.multiplayer.modal.is_none());
+    }
+
+    #[test]
+    fn join_modal_takes_a_lobby_code_by_keyboard() {
+        use crate::ui::multiplayer::{Event as Action, Modal};
+        let press = |named| key(Key::Named(named), None, Modifiers::empty());
+        let mut app = app("ab cd");
+        app.update(Message::LobbyCode("1".into()));
+        assert!(app.multiplayer.modal.is_none());
+        app.update(Message::Multiplayer(Action::Open));
+        app.update(Message::Multiplayer(Action::Join));
+        assert_eq!(app.multiplayer.modal, Some(Modal::Join(String::new())));
+        assert_eq!(app.multiplayer.focused(), Some(Action::EditCode));
+        app.update(Message::LobbyCode("12 3a4".into()));
+        for named in [Named::Enter, Named::Space] {
+            app.update(press(named));
+            assert_eq!(app.multiplayer.modal, Some(Modal::Join("1234".into())));
+        }
+        app.update(press(Named::Tab));
+        assert_eq!(app.multiplayer.focused(), Some(Action::Join));
+        app.update(press(Named::Tab));
+        assert_eq!(app.multiplayer.focused(), Some(Action::Close));
+        app.update(Message::LobbyCode("12345678".into()));
+        assert_eq!(app.multiplayer.focused(), Some(Action::EditCode));
+        app.update(press(Named::Enter));
+        assert!(
+            matches!(&app.multiplayer.modal, Some(Modal::Lobby(lobby)) if lobby.code == "123456")
+        );
+        app.multiplayer.show(Some(Modal::Join("1".into())));
+        app.update(press(Named::Escape));
+        assert!(app.multiplayer.modal.is_none());
+        assert_eq!(app.main.session.position(), 0);
+    }
+
+    /// Clicks and types through the real page host and text field.
+    #[test]
+    fn join_code_field_receives_typed_keys_through_the_page_host() {
+        use crate::ui::multiplayer::Modal;
+        use iced::advanced::{
+            Layout, Shell, clipboard, layout, mouse, renderer::Headless, widget::Tree,
+        };
+        let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            crate::ui::theme::FONT,
+            16.0.into(),
+            Some("tiny-skia"),
+        ))
+        .unwrap();
+        let mut app = app("ab cd");
+        app.multiplayer.show(Some(Modal::Join(String::new())));
+        let size = iced::Size::new(700., 400.);
+        let mut view = app.view();
+        let mut tree = Tree::new(&view);
+        let node = view.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &layout::Limits::new(iced::Size::ZERO, size),
+        );
+        let mut messages = Vec::new();
+        let native = |message| match message {
+            Message::Native(event) => event,
+            _ => unreachable!(),
+        };
+        for event in [
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            native(key(
+                Key::Character("7".into()),
+                Some("7"),
+                Modifiers::empty(),
+            )),
+            native(key(Key::Named(Named::Escape), None, Modifiers::empty())),
+        ] {
+            view.as_widget_mut().update(
+                &mut tree,
+                &event,
+                Layout::new(&node),
+                mouse::Cursor::Available(iced::Point::new(300., 186.)),
+                &renderer,
+                &mut clipboard::Null,
+                &mut Shell::new(&mut messages),
+                &iced::Rectangle::with_size(size),
+            );
+        }
+        drop(view);
+        assert!(
+            messages
+                .iter()
+                .any(|m| matches!(m, Message::LobbyCode(code) if code == "7"))
+        );
+        let escape = messages.pop().unwrap();
+        for message in messages {
+            app.update(message);
+        }
+        assert_eq!(app.multiplayer.modal, Some(Modal::Join("7".into())));
+        app.update(escape);
+        assert!(app.multiplayer.modal.is_none());
+        assert_eq!(app.main.session.position(), 0);
+    }
+
+    #[test]
+    fn multiplayer_score_opens_from_the_lobby_and_leads_back_to_typing() {
+        use crate::ui::multiplayer::{Event as Action, Lobby, Modal};
+        let target = "ab cd";
+        let mut app = app(target);
+        app.update(Message::Multiplayer(Action::Start));
+        assert_eq!(app.page, Page::Typing, "Start needs an open lobby");
+        for (leave, page) in [
+            (Message::Retry, Page::Typing),
+            (Message::Next, Page::Typing),
+            (
+                key(Key::Named(Named::Tab), None, Modifiers::empty()),
+                Page::Typing,
+            ),
+            (Message::Dashboard, Page::Dashboard),
+            (Message::OpenSettings, Page::Settings),
+        ] {
+            let retry = matches!(leave, Message::Retry);
+            app.page = Page::Typing;
+            app.multiplayer.show(Some(Modal::Lobby(Lobby::sample())));
+            app.update(Message::Multiplayer(Action::Start));
+            assert_eq!(app.page, Page::MultiplayerScore);
+            assert!(app.multiplayer.modal.is_none());
+            assert_eq!(app.multiplayer.results.len(), 6);
+            app.update(key(
+                Key::Character("a".into()),
+                Some("a"),
+                Modifiers::empty(),
+            ));
+            assert_eq!(app.main.session.position(), 0);
+            app.update(leave);
+            assert_eq!(app.page, page);
+            let same = app.main.session.target().iter().collect::<String>() == target;
+            assert!(same || !retry, "Retry keeps the text");
+        }
     }
 
     #[test]
@@ -2668,7 +2854,13 @@ mod tests {
         ] {
             let bounds = iced::Rectangle::with_size(size);
             let mut brands = Vec::new();
-            for page in [Page::Typing, Page::Score, Page::Dashboard, Page::Settings] {
+            for page in [
+                Page::Typing,
+                Page::Score,
+                Page::MultiplayerScore,
+                Page::Dashboard,
+                Page::Settings,
+            ] {
                 app.page = page;
                 let mut view = app.view();
                 let mut tree = Tree::new(&view);

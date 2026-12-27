@@ -14,6 +14,7 @@ pub struct PageHost<'a> {
     interactive: bool,
     text_input: bool,
     settings_input: bool,
+    modal_input: bool,
 }
 impl<'a> PageHost<'a> {
     pub fn new(
@@ -28,6 +29,7 @@ impl<'a> PageHost<'a> {
             interactive: !animating,
             text_input: false,
             settings_input: false,
+            modal_input: false,
         }
     }
     pub fn text_input(mut self, enabled: bool) -> Self {
@@ -36,6 +38,12 @@ impl<'a> PageHost<'a> {
     }
     pub fn settings_input(mut self, enabled: bool) -> Self {
         self.settings_input = enabled;
+        self
+    }
+    /// A modal's text field receives keys, and the app still sees them for
+    /// Tab, Enter and Escape.
+    pub fn modal_input(mut self, enabled: bool) -> Self {
+        self.modal_input = enabled;
         self
     }
     fn native(&self, event: &Event, shell: &mut Shell<'_, Message>) {
@@ -107,7 +115,10 @@ impl Widget<Message, Theme, Renderer> for PageHost<'_> {
     ) {
         // Children still see window events (caret focus/resize), but never keys.
         // Disable pointer actions during the fade, including hover tooltips.
-        if (self.text_input || self.settings_input || !matches!(event, Event::Keyboard(_)))
+        if (self.text_input
+            || self.settings_input
+            || self.modal_input
+            || !matches!(event, Event::Keyboard(_)))
             && (self.interactive || matches!(event, Event::Window(_)))
         {
             self.content.as_widget_mut().update(

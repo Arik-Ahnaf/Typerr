@@ -312,6 +312,17 @@ pub fn view(score: &Score, opacity: f32, enabled: bool, line_height: f32) -> Ele
 }
 
 fn scaled_view(score: &Score, opacity: f32, enabled: bool, scale: f32) -> Element<'_, Message> {
+    stack![
+        canvas(ScoreCanvas { score, opacity })
+            .width(700. * scale)
+            .height(400. * scale),
+        controls(opacity, enabled, scale),
+    ]
+    .into()
+}
+
+/// Next and Retry, placed on the 700 x 400 page shared by both score pages.
+pub(super) fn controls(opacity: f32, enabled: bool, scale: f32) -> Element<'static, Message> {
     let control = |label, message, bytes: &'static [u8], width, height| {
         let artwork = svg(svg::Handle::from_memory(bytes))
             .width(width * scale)
@@ -354,13 +365,9 @@ fn scaled_view(score: &Score, opacity: f32, enabled: bool, scale: f32) -> Elemen
             25.
         ),
     ];
-    stack![
-        canvas(ScoreCanvas { score, opacity })
-            .width(700. * scale)
-            .height(400. * scale),
-        container(controls).padding(iced::Padding::ZERO.left(309.5 * scale).top(330. * scale))
-    ]
-    .into()
+    container(controls)
+        .padding(iced::Padding::ZERO.left(309.5 * scale).top(330. * scale))
+        .into()
 }
 
 fn metric_size(value: f64, normal: f32) -> f32 {
