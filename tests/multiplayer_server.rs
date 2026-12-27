@@ -3,7 +3,7 @@
 use std::{thread::sleep, time::Duration};
 use typerr::{
     multiplayer::{
-        ClientMessage, Connection, Course, Event, Lobby, Request, ServerMessage, server,
+        ClientMessage, Connection, Course, DISBANDED, Event, Lobby, Request, ServerMessage, server,
     },
     storage::TestMode,
 };
@@ -38,7 +38,7 @@ fn lobby_of(connection: &Connection, count: usize) -> Lobby {
 fn two_players_race_and_a_wrong_code_is_refused() {
     let host = open(Request::Create, "Ann");
     let code = lobby_of(&host, 1).code;
-    let guest = open(Request::Join(code), "Bob");
+    let guest = open(Request::Join(code.clone()), "Bob");
     assert!(lobby_of(&host, 2).is_host());
     assert!(!lobby_of(&guest, 2).is_host());
 
@@ -85,9 +85,21 @@ fn two_players_race_and_a_wrong_code_is_refused() {
     drop(guest);
     assert_eq!(lobby_of(&host, 1).players[0].name, "Ann");
 
+    let guest = open(Request::Join(code), "Bob");
+    lobby_of(&host, 2);
+    host.commands.send(ClientMessage::Disband).unwrap();
+    let closed = loop {
+        match guest.events.recv_timeout(Duration::from_secs(10)) {
+            Ok(Event::Closed(reason)) => break reason,
+            Ok(_) => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    assert_eq!(closed, DISBANDED);
+
     let refused = open(Request::Join("000000".into()), "Cat");
     assert_eq!(
         refused.events.recv_timeout(Duration::from_secs(10)),
-        Ok(Event::Closed("No lobby has that code.".into()))
+        Ok(Event::Closed("Check the lobby code and try again".into()))
     );
 }

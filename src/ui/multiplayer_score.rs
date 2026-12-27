@@ -1,6 +1,10 @@
-//! Multiplayer results page from FigCraft (936, rows 1007).
+//! Multiplayer results page from FigCraft (guest 936, host 1372, rows 1007).
 //! The race server supplies the results; see `app/online.rs`.
-use super::{chrome::fitted_size, multiplayer::placeholder_avatar, theme};
+use super::{
+    chrome::fitted_size,
+    multiplayer::{Event, action, available, placeholder_avatar},
+    theme,
+};
 use crate::app::Message;
 use iced::{
     Border, Color, Element, Fill, Font, Padding,
@@ -41,12 +45,12 @@ pub fn sample() -> Vec<Racer> {
     .collect()
 }
 
+/// `start` is `None` for guests, and for the host whether a race can start.
 pub fn view<'a>(
     racers: &'a [Racer],
     user_name: &'a str,
     user_avatar: &'a image::Handle,
-    enabled: bool,
-    line_height: f32,
+    start: Option<bool>,
 ) -> Element<'a, Message> {
     responsive(move |size| {
         let scale = super::sizing::Preset::for_window(size).scale();
@@ -61,16 +65,29 @@ pub fn view<'a>(
         let page = stack![
             container(column![headings(scale), rows].spacing(8. * scale))
                 .padding(Padding::ZERO.left(50. * scale).top(83. * scale)),
-            super::score::controls(1., enabled, scale),
+            controls(start, scale),
         ]
         .width(700. * scale)
         .height(400. * scale);
-        stack![
-            container(page).center_x(Fill).center_y(Fill),
-            super::chrome::restart_hint(1., super::chrome::header_scale(size, line_height)),
-        ]
-        .into()
+        container(page).center_x(Fill).center_y(Fill).into()
     })
+    .into()
+}
+
+fn controls(start: Option<bool>, scale: f32) -> Element<'static, Message> {
+    let control = |label, event, enabled| {
+        let fill = available(theme::palette().control_background, enabled);
+        action(label, event, None, fill, [120., 32., 16., 12.], scale)
+    };
+    container(
+        row![
+            start.map(|enabled| control("Start", Event::Play, enabled)),
+            control("Exit lobby", Event::Leave, true),
+        ]
+        .spacing(20. * scale),
+    )
+    .padding(Padding::ZERO.top(334. * scale))
+    .center_x(Fill)
     .into()
 }
 

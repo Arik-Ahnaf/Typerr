@@ -321,8 +321,8 @@ fn scaled_view(score: &Score, opacity: f32, enabled: bool, scale: f32) -> Elemen
     .into()
 }
 
-/// Next and Retry, placed on the 700 x 400 page shared by both score pages.
-pub(super) fn controls(opacity: f32, enabled: bool, scale: f32) -> Element<'static, Message> {
+/// Next and Retry, placed on the 700 x 400 page.
+fn controls(opacity: f32, enabled: bool, scale: f32) -> Element<'static, Message> {
     let control = |label, message, bytes: &'static [u8], width, height| {
         let artwork = svg(svg::Handle::from_memory(bytes))
             .width(width * scale)

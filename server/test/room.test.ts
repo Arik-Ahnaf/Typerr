@@ -188,6 +188,20 @@ it("refuses missing, full, racing, and non-WebSocket joins", async () => {
   expect((await connect(`/v1/rooms/${code}`)).status).toBe(409);
 });
 
+it("lets only the host disband, which sends everyone home", async () => {
+  const { code, host, guests } = await lobby("Ann", "Bob", "Cat");
+  const [bob, cat] = guests as [Client, Client];
+  bob.send({ type: "disband" });
+  host.send(start);
+  await bob.next("race");
+  expect([host.closed, cat.closed]).toEqual([undefined, undefined]);
+  host.send({ type: "disband" });
+  for (const client of [host, bob, cat]) {
+    await vi.waitFor(() => expect(client.closed).toBe(4001));
+  }
+  expect((await connect(`/v1/rooms/${code}`)).status).toBe(404);
+});
+
 it("frees the code when the last player leaves", async () => {
   const { code, host, guests } = await lobby("Ann", "Bob");
   host.socket.close();

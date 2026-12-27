@@ -75,3 +75,9 @@
 - **Files:** src/multiplayer.rs, src/app.rs, BUILD.md, README.md, packaging/README.md, packaging/windows/README.md
 - **Verified:** `tests/multiplayer_server.rs` ran a two-player race through the deployed server four times, the last with the default address. `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass.
 - **Limitations:** Not checked between two separate machines or on Windows.
+
+## 2026-12-28 00:02 +06 — Race pages and Match-Updater
+- **What:** Built the new multiplayer pages from `Typerr.figcraft`: guest and host race pages (1206, 1300), the Match-Updater (1202), the joining and failed modals (1098, 1483), and guest and host results (936, 1372). They replace the placeholder connection text, lobby status line and race strip. Guests now go straight to the race page, and the host starts races there with Play. Added a host-only `disband` message that closes every connection with code 4001. Long account names in the header no longer wrap.
+- **Files:** src/ui/match_updater.rs, src/ui/multiplayer.rs, src/ui/multiplayer_score.rs, src/ui/chrome.rs, src/app/online.rs, src/app.rs, src/multiplayer.rs, server/src/, assets/icons/
+- **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass; 10 server tests pass. Against a local `wrangler dev`, three app instances without windows ran a refused join, two races, a leave and a disband, and `tests/multiplayer_server.rs` passed. Compared headless renders with the design at 700×400 and inspected 1001×501 and 1920×1080 renders. No live window, two-machine, Wayland or Windows check.
+- **Limitations:** The deployed race server does not have `disband` yet. Until it is redeployed, Disband is expected (from the code, not tested) to only remove the host and pass the role on.

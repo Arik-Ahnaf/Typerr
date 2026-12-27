@@ -1,19 +1,23 @@
-//! Multiplayer modals from FigCraft: create-or-join (501), join (808) and the
-//! lobby (655).
-//! The status lines and the race strip are placeholders without a design yet.
+//! Multiplayer modals from FigCraft: create-or-join (501), join (808),
+//! connecting (1098), failed (1483) and the host's lobby (655), plus the host's
+//! buttons on the race page (1294, 1297).
 //! `app/online.rs` supplies the lobby data.
 use super::{chrome::fitted_size, theme};
 use crate::app::Message;
 use iced::{
-    Border, Color, Element, Fill, Padding, Size,
+    Border, Color, Element, Fill, Font, Padding, Radians, Rectangle, Renderer, Size, Theme, mouse,
     widget::{
-        Space, button, column, container, hover, responsive, row, scrollable, stack, svg, text,
-        text_input,
+        Space, button, canvas, column, container, hover, responsive, row, scrollable, stack, svg,
+        text, text_input,
     },
+    window,
 };
+use std::time::Instant;
+use typerr::multiplayer::Request;
 
 const CHOICE_SIZE: Size = Size::new(500., 200.);
 const JOIN_SIZE: Size = Size::new(500., 200.);
+const CONNECTION_SIZE: Size = Size::new(500., 200.);
 const LOBBY_SIZE: Size = Size::new(500., 300.);
 /// Lobby codes are this many digits, like the design's sample.
 const CODE_LENGTH: usize = 6;
@@ -30,7 +34,15 @@ pub enum Event {
     /// Keyboard focus only: the lobby code field.
     EditCode,
     CopyCode,
+    /// Returns from a failure to the step that led to it.
+    Retry,
+    /// Closes the lobby modal and gathers everyone on the race page.
     Start,
+    /// Begins the race.
+    Play,
+    /// Ends the lobby for everyone.
+    Disband,
+    Leave,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,10 +57,17 @@ pub struct Lobby {
     pub code: String,
     pub capacity: usize,
     pub players: Vec<Player>,
-    /// Says what the lobby is waiting for.
-    pub status: &'static str,
-    /// Only the host can start, once somebody has joined.
+    /// Somebody else has joined.
     pub can_start: bool,
+}
+
+/// Why there is no lobby, or no longer one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failure {
+    pub title: &'static str,
+    pub reason: String,
+    /// `None` when trying again is pointless.
+    pub retry: Option<Request>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -56,33 +75,23 @@ pub enum Modal {
     Choice,
     /// The lobby code typed so far.
     Join(String),
+    Connecting(Request),
+    Failed(Failure),
+    /// Only the host sees this; guests go straight to the race page.
     Lobby(Lobby),
 }
 
 impl Modal {
     /// Keyboard order.
-    fn actions(&self) -> [Event; 3] {
+    fn actions(&self) -> &'static [Event] {
         match self {
-            Self::Choice => [Event::Create, Event::Join, Event::Close],
-            Self::Join(_) => [Event::EditCode, Event::Join, Event::Close],
-            Self::Lobby(_) => [Event::Start, Event::Close, Event::CopyCode],
+            Self::Choice => &[Event::Create, Event::Join, Event::Close],
+            Self::Join(_) => &[Event::EditCode, Event::Join, Event::Close],
+            Self::Failed(Failure { retry: Some(_), .. }) => &[Event::Retry, Event::Close],
+            Self::Connecting(_) | Self::Failed(_) => &[Event::Close],
+            Self::Lobby(_) => &[Event::Start, Event::Close, Event::CopyCode],
         }
     }
-}
-
-/// Connection progress or a problem, shown on the choice and join modals.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Notice {
-    pub text: String,
-    pub error: bool,
-}
-
-/// A racer's standing during a race.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Standing {
-    pub name: String,
-    pub wpm: u32,
-    pub local: bool,
 }
 
 #[derive(Debug, Default)]
@@ -90,7 +99,8 @@ pub struct State {
     pub modal: Option<Modal>,
     /// The last race in placement order, shown by the multiplayer score page.
     pub results: Vec<super::multiplayer_score::Racer>,
-    pub notice: Option<Notice>,
+    /// Why the lobby ended while its results are still on screen.
+    pub ended: Option<String>,
     focus: Option<usize>,
 }
 
@@ -99,7 +109,6 @@ impl State {
         // The join modal opens ready to type the code.
         self.focus = matches!(modal, Some(Modal::Join(_))).then_some(0);
         self.modal = modal;
-        self.notice = None;
     }
 
     /// Opens the lobby, or refreshes an open one without moving keyboard focus.
@@ -111,19 +120,14 @@ impl State {
         }
     }
 
-    pub fn notify(&mut self, text: impl Into<String>, error: bool) {
-        self.notice = Some(Notice {
-            text: text.into(),
-            error,
-        });
-    }
-
     pub fn move_focus(&mut self, backwards: bool) {
+        let Some(modal) = &self.modal else { return };
+        let count = modal.actions().len();
         self.focus = Some(match (self.focus, backwards) {
             (None, false) => 0,
-            (None, true) => 2,
-            (Some(index), false) => (index + 1) % 3,
-            (Some(index), true) => (index + 2) % 3,
+            (None, true) => count - 1,
+            (Some(index), false) => (index + 1) % count,
+            (Some(index), true) => (index + count - 1) % count,
         });
     }
 
@@ -156,22 +160,12 @@ pub fn view<'a>(modal: &'a Modal, state: &'a State) -> Element<'a, Message> {
         // Every preset leaves room for the 500 x 300 lobby inside its window.
         let scale = super::sizing::Preset::for_window(size).scale();
         let (size, contents) = match modal {
-            Modal::Choice => (
-                CHOICE_SIZE,
-                stack![
-                    choice(state.focused(), scale),
-                    notice(state.notice.as_ref(), scale)
-                ]
-                .into(),
-            ),
-            Modal::Join(code) => (
-                JOIN_SIZE,
-                stack![
-                    join(code, state.focused(), scale),
-                    notice(state.notice.as_ref(), scale)
-                ]
-                .into(),
-            ),
+            Modal::Choice => (CHOICE_SIZE, choice(state.focused(), scale)),
+            Modal::Join(code) => (JOIN_SIZE, join(code, state.focused(), scale)),
+            Modal::Connecting(request) => {
+                (CONNECTION_SIZE, connecting(request, state.focused(), scale))
+            }
+            Modal::Failed(failure) => (CONNECTION_SIZE, failed(failure, state.focused(), scale)),
             Modal::Lobby(lobby) => (LOBBY_SIZE, lobby_view(lobby, state.focused(), scale)),
         };
         let card = container(contents)
@@ -206,12 +200,15 @@ fn at<'a>(
         .into()
 }
 
-fn action(
+/// Width, height, font size and corner radius of a labelled button.
+pub(super) type Shape = [f32; 4];
+
+pub(super) fn action(
     label: &'static str,
     event: Event,
     focused: Option<Event>,
     fill: Color,
-    [height, font_size, radius]: [f32; 3],
+    [width, height, font_size, radius]: Shape,
     scale: f32,
 ) -> Element<'static, Message> {
     button(
@@ -223,7 +220,7 @@ fn action(
             .height(Fill)
             .center(),
     )
-    .width(100. * scale)
+    .width(width * scale)
     .height(height * scale)
     .padding(0)
     .on_press(Message::Multiplayer(event))
@@ -279,70 +276,221 @@ fn outline(focused: bool, status: button::Status, scale: f32) -> f32 {
     }
 }
 
-/// A centered line of small text, `top` below the card's edge.
-fn status_line(content: &str, color: Color, top: f32, scale: f32) -> Element<'_, Message> {
-    container(
-        text(content)
-            .font(theme::PROPORTIONAL_FONT)
-            .size(12. * scale)
-            .line_height(1.25)
-            .color(color),
-    )
-    .padding(Padding::ZERO.top(top * scale))
-    .center_x(Fill)
-    .into()
-}
-
-fn notice(notice: Option<&Notice>, scale: f32) -> Element<'_, Message> {
-    let Some(notice) = notice else {
-        return Space::new().into();
-    };
-    let color = if notice.error {
-        theme::palette().incorrect
-    } else {
-        theme::palette().pending
-    };
-    status_line(&notice.text, color, 179., scale)
-}
-
-/// The countdown, then the racers from first to last, between text and footer.
-pub fn race_strip<'a>(
-    countdown: Option<u64>,
-    standings: Vec<Standing>,
+/// Content centered across the card, `top` below its edge.
+fn centered<'a>(
+    content: impl Into<Element<'a, Message>>,
+    top: f32,
     scale: f32,
 ) -> Element<'a, Message> {
-    let label = |value: String, color| {
-        text(value)
-            .font(theme::PROPORTIONAL_FONT)
-            .size(12. * scale)
-            .line_height(1.25)
-            .color(color)
-    };
-    let palette = theme::palette();
-    let contents: Element<'a, Message> = match countdown {
-        Some(seconds) => label(format!("Race starts in {seconds}"), palette.orange).into(),
-        None => row(standings.into_iter().enumerate().map(|(index, racer)| {
-            let color = if racer.local {
-                palette.correct
-            } else {
-                palette.pending
-            };
-            let text = format!("{}. {} {} wpm", index + 1, racer.name, racer.wpm);
-            label(text, color).into()
-        }))
-        .spacing(16. * scale)
-        .wrap()
-        .into(),
-    };
-    container(container(contents).max_width(600. * scale))
-        .padding(Padding::ZERO.bottom(50. * scale))
+    container(content)
+        .padding(Padding::ZERO.top(top * scale))
         .center_x(Fill)
-        .align_bottom(Fill)
         .into()
 }
 
+/// The title and message of the connecting and failed modals.
+fn message<'a>(title: &'a str, detail: String, top: f32, scale: f32) -> Element<'a, Message> {
+    let line = |value: String, font: Font, size: f32| {
+        let size = fitted_size(&value, font, size * scale, 460. * scale);
+        text(value)
+            .font(font)
+            .size(size)
+            .line_height(1.25)
+            .wrapping(text::Wrapping::None)
+    };
+    stack![
+        centered(
+            line(title.into(), theme::PROPORTIONAL_BOLD_FONT, 24.).color(Color::WHITE),
+            top,
+            scale
+        ),
+        centered(
+            line(detail, theme::PROPORTIONAL_MEDIUM_FONT, 16.),
+            top + 33.,
+            scale
+        ),
+    ]
+    .into()
+}
+
+fn connecting(request: &Request, focused: Option<Event>, scale: f32) -> Element<'_, Message> {
+    let (title, detail) = match request {
+        Request::Create => ("Creating lobby...", "You will get a code to share".into()),
+        Request::Join(code) => ("Joining lobby...", format!("Lobby code: {code}")),
+    };
+    let spinner = canvas(Spinner { scale })
+        .width(36. * scale)
+        .height(36. * scale);
+    stack![
+        centered(spinner, 20., scale),
+        message(title, detail, 64., scale),
+        centered(
+            action(
+                "Cancel",
+                Event::Close,
+                focused,
+                theme::palette().control_background,
+                [100., 45., 20., 16.],
+                scale
+            ),
+            133.,
+            scale
+        ),
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+fn failed(failure: &Failure, focused: Option<Event>, scale: f32) -> Element<'_, Message> {
+    const BUTTON: Shape = [120., 45., 20., 16.];
+    let artwork = svg(svg::Handle::from_memory(include_bytes!(
+        "../../assets/icons/failed.svg"
+    )))
+    .width(40. * scale)
+    .height(40. * scale)
+    .style(|_, _| svg::Style {
+        color: Some(theme::palette().incorrect),
+    });
+    let retry = failure.retry.as_ref().map(|_| {
+        action(
+            "Try again",
+            Event::Retry,
+            focused,
+            theme::palette().sky,
+            BUTTON,
+            scale,
+        )
+    });
+    let close = action(
+        if retry.is_some() { "Cancel" } else { "Close" },
+        Event::Close,
+        focused,
+        theme::palette().control_background,
+        BUTTON,
+        scale,
+    );
+    stack![
+        centered(artwork, 18., scale),
+        message(failure.title, failure.reason.clone(), 62., scale),
+        centered(row![retry, close].spacing(20. * scale), 133., scale),
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+/// A quarter arc turning once a second. It requests its own redraws, so nothing
+/// animates once the modal is gone.
+struct Spinner {
+    scale: f32,
+}
+
+impl canvas::Program<Message> for Spinner {
+    /// When it first appeared, and the current frame.
+    type State = Option<(Instant, Instant)>;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: &iced::Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        let iced::Event::Window(window::Event::RedrawRequested(now)) = event else {
+            return None;
+        };
+        state.get_or_insert((*now, *now)).1 = *now;
+        Some(canvas::Action::request_redraw())
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        use std::f32::consts::{FRAC_PI_2, TAU};
+        let turn = state.map_or(0., |(start, now)| (now - start).as_secs_f32().fract() * TAU);
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let (center, radius) = (frame.center(), 16. * self.scale);
+        let stroke = |color| {
+            canvas::Stroke::default()
+                .with_color(color)
+                .with_width(4. * self.scale)
+                .with_line_cap(canvas::LineCap::Round)
+        };
+        let palette = theme::palette();
+        let track = canvas::Path::circle(center, radius);
+        frame.stroke(&track, stroke(palette.control_background));
+        let arc = canvas::Path::new(|path| {
+            path.arc(canvas::path::Arc {
+                center,
+                radius,
+                start_angle: Radians(turn - FRAC_PI_2),
+                end_angle: Radians(turn),
+            });
+        });
+        frame.stroke(&arc, stroke(palette.blue));
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Play and Disband, below the race page's text. The caller places them.
+pub fn host_buttons(can_play: bool, scale: f32) -> Element<'static, Message> {
+    let control = |artwork: &'static [u8], size: f32, event, fill: Color| {
+        button(
+            container(
+                svg(svg::Handle::from_memory(artwork))
+                    .width(size * scale)
+                    .height(size * scale)
+                    .style(|_, _| svg::Style {
+                        color: Some(Color::WHITE),
+                    }),
+            )
+            .center(Fill),
+        )
+        .width(100. * scale)
+        .height(45. * scale)
+        .padding(0)
+        .on_press(Message::Multiplayer(event))
+        .style(move |_, status| button::Style {
+            background: Some(fill.into()),
+            border: Border {
+                radius: (16. * scale).into(),
+                width: outline(false, status, scale),
+                color: theme::palette().correct,
+            },
+            ..Default::default()
+        })
+    };
+    row![
+        control(
+            include_bytes!("../../assets/icons/play.svg"),
+            24.,
+            Event::Play,
+            available(theme::palette().purple, can_play),
+        ),
+        control(
+            include_bytes!("../../assets/icons/disband.svg"),
+            28.,
+            Event::Disband,
+            theme::palette().incorrect,
+        ),
+    ]
+    .spacing(20. * scale)
+    .into()
+}
+
+/// Dims a button that cannot be used yet.
+pub(super) fn available(fill: Color, available: bool) -> Color {
+    theme::alpha(fill, if available { 1. } else { 0.4 })
+}
+
 fn choice(focused: Option<Event>, scale: f32) -> Element<'static, Message> {
-    const BUTTON: [f32; 3] = [45., 20., 16.];
+    const BUTTON: Shape = [100., 45., 20., 16.];
     stack![
         container(
             text("Create or join a multiplayer lobby")
@@ -394,7 +542,7 @@ fn choice(focused: Option<Event>, scale: f32) -> Element<'static, Message> {
 }
 
 fn join<'a>(code: &'a str, focused: Option<Event>, scale: f32) -> Element<'a, Message> {
-    const BUTTON: [f32; 3] = [45., 20., 16.];
+    const BUTTON: Shape = [100., 45., 20., 16.];
     let field = text_input("Type here...", code)
         .id(CODE_INPUT)
         .on_input(Message::LobbyCode)
@@ -457,7 +605,7 @@ fn join<'a>(code: &'a str, focused: Option<Event>, scale: f32) -> Element<'a, Me
 }
 
 fn lobby_view(lobby: &Lobby, focused: Option<Event>, scale: f32) -> Element<'_, Message> {
-    const BUTTON: [f32; 3] = [32., 16., 12.];
+    const BUTTON: Shape = [100., 32., 16., 12.];
     let bar = |width: iced::Length, height: f32, color: Color| {
         container(Space::new())
             .width(width)
@@ -503,7 +651,6 @@ fn lobby_view(lobby: &Lobby, focused: Option<Event>, scale: f32) -> Element<'_, 
         at(row![title, copy].spacing(8. * scale), 20., 20., scale),
         count,
         at(players, 30., 70., scale),
-        status_line(lobby.status, theme::palette().pending, 212., scale),
         at(bar(Fill, 1., theme::palette().correct), 0., 249.5, scale),
         at(
             row![
@@ -511,10 +658,7 @@ fn lobby_view(lobby: &Lobby, focused: Option<Event>, scale: f32) -> Element<'_, 
                     "Start",
                     Event::Start,
                     focused,
-                    theme::alpha(
-                        theme::palette().purple,
-                        if lobby.can_start { 1. } else { 0.4 }
-                    ),
+                    available(theme::palette().purple, lobby.can_start),
                     BUTTON,
                     scale
                 ),
