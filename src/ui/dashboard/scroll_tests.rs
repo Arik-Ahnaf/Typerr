@@ -167,3 +167,49 @@ fn body_scrolls_at_each_preset_while_header_and_hit_targets_stay_fixed() {
         );
     }
 }
+
+#[test]
+fn greeting_is_hidden_below_600px_wide() {
+    let mut renderer =
+        iced::futures::executor::block_on(Renderer::new(theme::FONT, 16.into(), Some("tiny-skia")))
+            .unwrap();
+    let picture = crate::profile_picture::Picture::default();
+    for (width, shown) in [(500., false), (599., false), (600., true), (700., true)] {
+        let size = Size::new(width, 400.);
+        let mut view = view(
+            None,
+            "Eric",
+            &picture.avatar,
+            crate::settings::Course::default(),
+            20.,
+        );
+        let mut tree = Tree::new(&view);
+        let node =
+            view.as_widget_mut()
+                .layout(&mut tree, &renderer, &layout::Limits::new(size, size));
+        let bounds = Rectangle::with_size(size);
+        renderer.reset(bounds);
+        view.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &Theme::Dark,
+            &iced::advanced::renderer::Style {
+                text_color: theme::palette().correct,
+            },
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &bounds,
+        );
+        let pixels = renderer.screenshot(
+            Size::new(size.width as u32, size.height as u32),
+            1.,
+            theme::palette().background,
+        );
+        // The greeting is the header's only warm-coloured (red over blue) content.
+        let header = &pixels[..width as usize * header_height(1.) as usize * 4];
+        let greeting = header
+            .chunks(4)
+            .any(|pixel| pixel[0] > pixel[2].saturating_add(40));
+        assert_eq!(greeting, shown, "{width}px");
+    }
+}

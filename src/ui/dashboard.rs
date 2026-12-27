@@ -17,6 +17,9 @@ const HEADER_HEIGHT: f32 = 75.;
 const DESIGN_HEIGHT: f32 = 974.;
 const BODY_HEIGHT: f32 = DESIGN_HEIGHT - HEADER_HEIGHT;
 
+/// Narrower windows (tiling can go below the minimum size) hide the greeting.
+const GREETING_MIN_WIDTH: f32 = 600.;
+
 /// The body starts below the shared header, which scales with the branding.
 fn header_height(header_scale: f32) -> f32 {
     30. + (HEADER_HEIGHT - 30.) * header_scale
@@ -455,19 +458,19 @@ pub fn view<'a>(
             greeting_size = fitted("Good Afternoon,").min(fitted(name));
             greeting_text = format!("Good Afternoon,\n{name}");
         }
-        let greeting = container(
-            iced::widget::row![
-                chrome::settings_button(true, 25.),
-                text(greeting_text)
-                    .font(theme::USER_FONT)
-                    .size(greeting_size)
-                    .line_height(1.25)
-                    .align_x(iced::Right)
-                    .wrapping(native_text::Wrapping::None)
-                    .color(theme::palette().orange)
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
+        let greeting = (size.width >= GREETING_MIN_WIDTH).then(|| {
+            text(greeting_text)
+                .font(theme::USER_FONT)
+                .size(greeting_size)
+                .line_height(1.25)
+                .align_x(iced::Right)
+                .wrapping(native_text::Wrapping::None)
+                .color(theme::palette().orange)
+        });
+        let account = container(
+            iced::widget::row![chrome::settings_button(true, 25.), greeting]
+                .spacing(10)
+                .align_y(iced::Center),
         )
         .width(iced::Fill)
         .align_x(iced::Right)
@@ -511,7 +514,7 @@ pub fn view<'a>(
             .padding(iced::Padding::ZERO.top(header_height(header_scale))),
             chrome::brand(header_scale),
             chrome::restart_hint(1., header_scale),
-            greeting,
+            account,
             container(home).padding(iced::Padding::ZERO.left(50).top(30)),
         ]
         .width(iced::Fill)
