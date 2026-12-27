@@ -17,8 +17,8 @@ const HEADER_HEIGHT: f32 = 75.;
 const DESIGN_HEIGHT: f32 = 974.;
 const BODY_HEIGHT: f32 = DESIGN_HEIGHT - HEADER_HEIGHT;
 
-/// Narrower windows (tiling can go below the minimum size) hide the greeting.
-const GREETING_MIN_WIDTH: f32 = 600.;
+/// Narrower windows hide the greeting to keep the header uncluttered.
+const GREETING_MIN_WIDTH: f32 = 900.;
 
 /// The body starts below the shared header, which scales with the branding.
 fn header_height(header_scale: f32) -> f32 {

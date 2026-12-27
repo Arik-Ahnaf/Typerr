@@ -169,12 +169,12 @@ fn body_scrolls_at_each_preset_while_header_and_hit_targets_stay_fixed() {
 }
 
 #[test]
-fn greeting_is_hidden_below_600px_wide() {
+fn greeting_is_hidden_below_900px_wide() {
     let mut renderer =
         iced::futures::executor::block_on(Renderer::new(theme::FONT, 16.into(), Some("tiny-skia")))
             .unwrap();
     let picture = crate::profile_picture::Picture::default();
-    for (width, shown) in [(500., false), (599., false), (600., true), (700., true)] {
+    for (width, shown) in [(700., false), (899., false), (900., true), (1000., true)] {
         let size = Size::new(width, 400.);
         let mut view = view(
             None,
