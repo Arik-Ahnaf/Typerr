@@ -51,3 +51,9 @@
 - **Files:** src/ui/multiplayer.rs, src/ui/chrome.rs, src/app.rs, src/ui/theme.rs, src/main.rs, assets/icons/, assets/fonts/, themes/
 - **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass, including new keyboard/input isolation and pointer tests. Compared headless renders of both modals with the design at 700×400 and inspected 1920×1080. Launched the debug build under a virtual KWin/XWayland session and inspected the typing page. Modals were not clicked through in a live window; clipboard copy, Wayland and Windows not checked.
 - **Limitations:** No multiplayer backend: Join and Start do nothing, and the lobby shows the design's sample code and players. The design has no Join screen yet.
+
+## 2026-12-27 12:46 +06 — Multiplayer score page
+- **What:** Added the multiplayer results page from `Typerr.figcraft` (node 936): placement, picture, name, relative WPM bar, WPM and accuracy per racer, with the local player's row highlighted and scrolling past six racers. The lobby's Start button now opens it with the design's sample results. Next, Retry and Tab return to the typing page as on the Score page. Added a YELLOW theme role for first place.
+- **Files:** src/ui/multiplayer_score.rs, src/ui/multiplayer.rs, src/ui/score.rs, src/app.rs, src/ui/theme.rs, themes/
+- **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass, including new navigation and bar width tests. Compared a headless render with the design at 700×400 and inspected 1001×501 (ten racers, 16-character name) and 1920×1080, plus Gruvbox and VSCode. No live window or Windows check.
+- **Limitations:** No multiplayer backend: results are sample data, no race runs, and nothing is saved to history. The design's new Join modal (node 808) is not built.

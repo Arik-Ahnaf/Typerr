@@ -2,6 +2,7 @@ pub mod caret;
 pub mod chrome;
 pub mod dashboard;
 pub mod multiplayer;
+pub mod multiplayer_score;
 pub mod page_host;
 pub mod score;
 pub mod settings_page;

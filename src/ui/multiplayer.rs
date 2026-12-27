@@ -1,5 +1,5 @@
 //! Multiplayer modals from FigCraft: create-or-join (501) and the lobby (655).
-//! Interface only. Joining, starting, and real lobby data need the backend.
+//! Interface only. Joining, racing, and real lobby data need the backend.
 use super::{chrome::fitted_size, theme};
 use crate::app::Message;
 use iced::{
@@ -73,6 +73,8 @@ impl Modal {
 #[derive(Debug, Default)]
 pub struct State {
     pub modal: Option<Modal>,
+    /// The last race in placement order, shown by the multiplayer score page.
+    pub results: Vec<super::multiplayer_score::Racer>,
     focus: Option<usize>,
 }
 
@@ -300,23 +302,10 @@ fn lobby_view(lobby: &Lobby, focused: Option<Event>, scale: f32) -> Element<'_, 
     let players = scrollable(column(
         lobby.players.iter().map(|player| player_row(player, scale)),
     ))
-    .direction(scrollable::Direction::Vertical(
-        scrollable::Scrollbar::new()
-            .width(6. * scale)
-            .scroller_width(6. * scale)
-            .spacing(10. * scale),
-    ))
+    .direction(scrollbar(scale))
     .width(456. * scale)
     .height(120. * scale)
-    .style(move |theme, status| {
-        let mut style = scrollable::default(theme, status);
-        let border = Border::default().rounded(3. * scale);
-        style.vertical_rail.background = Some(theme::palette().control_background.into());
-        style.vertical_rail.border = border;
-        style.vertical_rail.scroller.background = theme::palette().pending.into();
-        style.vertical_rail.scroller.border = border;
-        style
-    });
+    .style(scrollbar_style(scale));
     stack![
         at(row![title, copy].spacing(8. * scale), 20., 20., scale),
         count,
@@ -352,6 +341,41 @@ fn lobby_view(lobby: &Lobby, focused: Option<Event>, scale: f32) -> Element<'_, 
     .into()
 }
 
+pub(super) fn scrollbar(scale: f32) -> scrollable::Direction {
+    scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new()
+            .width(6. * scale)
+            .scroller_width(6. * scale)
+            .spacing(10. * scale),
+    )
+}
+
+pub(super) fn scrollbar_style(
+    scale: f32,
+) -> impl Fn(&iced::Theme, scrollable::Status) -> scrollable::Style {
+    move |theme, status| {
+        let mut style = scrollable::default(theme, status);
+        let border = Border::default().rounded(3. * scale);
+        style.vertical_rail.background = Some(theme::palette().control_background.into());
+        style.vertical_rail.border = border;
+        style.vertical_rail.scroller.background = theme::palette().pending.into();
+        style.vertical_rail.scroller.border = border;
+        style
+    }
+}
+
+pub(super) fn placeholder_avatar(diameter: f32) -> Element<'static, Message> {
+    container(Space::new())
+        .width(diameter)
+        .height(diameter)
+        .style(move |_| container::Style {
+            background: Some(AVATAR.into()),
+            border: Border::default().rounded(diameter / 2.),
+            ..Default::default()
+        })
+        .into()
+}
+
 fn player_row(player: &Player, scale: f32) -> Element<'_, Message> {
     let contents = move |highlighted: bool| {
         let label = |value: String, size: f32| {
@@ -369,14 +393,7 @@ fn player_row(player: &Player, scale: f32) -> Element<'_, Message> {
         );
         container(
             row![
-                container(Space::new())
-                    .width(30. * scale)
-                    .height(30. * scale)
-                    .style(move |_| container::Style {
-                        background: Some(AVATAR.into()),
-                        border: Border::default().rounded(15. * scale),
-                        ..Default::default()
-                    }),
+                placeholder_avatar(30. * scale),
                 label(player.name.clone(), name_size),
                 Space::new().width(Fill),
                 label(format!("Avg. Wpm: {}", player.average_wpm), 20. * scale),

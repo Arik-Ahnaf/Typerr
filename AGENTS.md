@@ -35,7 +35,7 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 | Path | Responsibility |
 |---|---|
 | `src/main.rs` | Updater bootstrap, settings/theme load, font registration, window setup, app launch |
-| `src/app.rs` | App state and messages: Typing/Transition/Score/Dashboard/Settings pages, modes, countdown, course options, modals |
+| `src/app.rs` | App state and messages: Typing/Transition/Score/MultiplayerScore/Dashboard/Settings pages, modes, countdown, course options, modals |
 | `src/engine.rs` | Pure typing engine: target, entered characters, correctness, completion (no iced) |
 | `src/words.rs` | Embedded word list (`assets/words/english.txt`, 200 words) and 500-token generation with punctuation/numbers |
 | `src/layout.rs` | Pure measured-cell wrapping, visual lines, caret and separator positions (no iced) |
@@ -45,7 +45,7 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 | `src/storage.rs`, `src/storage/` | `ScoreStore`, background `ScoreWriter` worker, checked-in parameterized `*.sql` queries, schema v1 |
 | `src/update.rs`, `src/update/` | Updater worker; `release.rs` (GitHub API, HTTPS limits), `archive.rs` (validation/extraction), `install.rs` (portable replace, pacman, recovery) |
 | `src/profile_picture.rs` | Bounded image decode, EXIF orientation, crop geometry, atomic `avatar.png` save |
-| `src/ui/` | Native widgets: `typing_panel`, `caret`, `page_host` (synchronous input forwarding, redraw scheduling), `chrome` (header/footer), `score`, `dashboard/` (cards, `charts`, `plot`), `settings_page`, `name_prompt`, `picture_prompt`, `update_prompt`, `multiplayer` (lobby modals, interface only), `blur`, `sizing` (window presets), `theme` |
+| `src/ui/` | Native widgets: `typing_panel`, `caret`, `page_host` (synchronous input forwarding, redraw scheduling), `chrome` (header/footer), `score`, `dashboard/` (cards, `charts`, `plot`), `settings_page`, `name_prompt`, `picture_prompt`, `update_prompt`, `multiplayer` (lobby modals, interface only), `multiplayer_score` (race results page, sample data only), `blur`, `sizing` (window presets), `theme` |
 | `build.rs` | Validates `themes/*.json` and generates colour constants; Windows icon/version resource via `llvm-rc` |
 | `themes/` | Dracula, Gruvbox, VSCode palettes (shared schema; sources in `themes/README.md`) |
 | `sounds/` | Embedded key press sound (Mixkit free sound effect) |
@@ -115,6 +115,7 @@ The Figma file is the source of truth for visuals; `design_references/*.png` are
 | Name setter modal | `122:10` |
 | Profile picture modal | `143:15` |
 | Multiplayer modals | `501` (create or join), `655` (lobby) in `Typerr.figcraft` |
+| Multiplayer score | `936` (rows `1007`) in `Typerr.figcraft` |
 
 ## When to Use the Other Docs
 

@@ -73,6 +73,7 @@ pub struct Palette {
     pub orange: Color,
     pub purple: Color,
     pub sky: Color,
+    pub yellow: Color,
 }
 mod dracula {
     use super::*;
@@ -140,6 +141,7 @@ mod tests {
                 ("ORANGE", palette.orange),
                 ("PURPLE", palette.purple),
                 ("SKY", palette.sky),
+                ("YELLOW", palette.yellow),
             ] {
                 let key = json["roles"][role].as_str().unwrap();
                 let hex = json["colors"][key]
