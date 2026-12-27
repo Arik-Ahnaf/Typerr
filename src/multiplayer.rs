@@ -27,8 +27,12 @@ const PING_INTERVAL: Duration = Duration::from_secs(15);
 const SILENCE_LIMIT: Duration = Duration::from_secs(40);
 const MAX_MESSAGE: usize = 64 * 1024;
 
-pub const LOST: &str = "Lost the connection to the multiplayer server.";
-const UNREACHABLE: &str = "Could not reach the multiplayer server.";
+/// The server's close code for a lobby its host ended.
+const DISBANDED_CODE: u16 = 4001;
+
+pub const DISBANDED: &str = "The host disbanded the lobby";
+pub const LOST: &str = "Lost the connection to the multiplayer server";
+const UNREACHABLE: &str = "Could not reach the multiplayer server";
 
 pub fn server() -> String {
     std::env::var(SERVER_VARIABLE)
@@ -101,6 +105,8 @@ pub enum ClientMessage {
         wpm: u32,
         accuracy: u32,
     },
+    /// Only the host's counts: it ends the lobby for everyone.
+    Disband,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -217,11 +223,11 @@ fn connect(server: &str, request: &Request) -> Result<Socket> {
         Ok((socket, _)) => Ok(socket),
         Err(HandshakeError::Failure(Error::Http(response))) => Err(failure(
             match response.status().as_u16() {
-                403 => "That lobby is full.",
-                404 => "No lobby has that code.",
+                403 => "That lobby is full",
+                404 => "Check the lobby code and try again",
                 409 => "That lobby is in a race. Try again when it ends.",
                 429 => "Too many attempts. Wait a minute and try again.",
-                _ => "The multiplayer server refused the connection.",
+                _ => "The multiplayer server refused the connection",
             },
             response.status(),
         )),
@@ -267,6 +273,9 @@ fn exchange(
         loop {
             let message = match socket.read() {
                 Ok(Message::Text(text)) => text,
+                Ok(Message::Close(Some(frame))) if u16::from(frame.code) == DISBANDED_CODE => {
+                    return Err(DISBANDED.into());
+                }
                 Ok(Message::Close(frame)) => {
                     let reason = frame.map_or("closed".into(), |frame| frame.to_string());
                     return Err(failure(LOST, reason));
@@ -360,6 +369,10 @@ mod tests {
                     "mode": "time", "amount": 30, "punctuation": true, "numbers": false
                 }
             })
+        );
+        assert_eq!(
+            json(&ClientMessage::Disband),
+            serde_json::json!({ "type": "disband" })
         );
         let parse = |source: &str| serde_json::from_str::<ServerMessage>(source).unwrap();
         assert_eq!(
@@ -455,7 +468,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             connection.events.recv_timeout(WAIT).unwrap(),
-            Event::Closed("No lobby has that code.".into())
+            Event::Closed("Check the lobby code and try again".into())
         );
 
         let connection = open(&listener, Request::Create);
@@ -465,6 +478,19 @@ mod tests {
         assert_eq!(
             connection.events.recv_timeout(WAIT).unwrap(),
             Event::Closed(LOST.into())
+        );
+
+        let connection = open(&listener, Request::Create);
+        let mut server = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+        server.read().unwrap();
+        let frame = tungstenite::protocol::CloseFrame {
+            code: DISBANDED_CODE.into(),
+            reason: "Disbanded".into(),
+        };
+        server.close(Some(frame)).unwrap();
+        assert_eq!(
+            connection.events.recv_timeout(WAIT).unwrap(),
+            Event::Closed(DISBANDED.into())
         );
 
         drop(listener);

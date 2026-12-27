@@ -3,6 +3,8 @@
 export const CAPACITY = 10;
 export const MIN_RACERS = 2;
 export const COUNTDOWN_MS = 4_000;
+/** WebSocket close code that tells players the host ended the lobby. */
+export const DISBANDED = 4001;
 /** Longest message a client may send. The race text is about 3 KB. */
 export const MAX_MESSAGE = 20_000;
 
@@ -19,7 +21,9 @@ export type ClientMessage =
   | { type: "hello"; name: string; averageWpm: number | null }
   | { type: "start"; course: Course; text: string }
   | { type: "progress"; position: number; wpm: number }
-  | { type: "finish"; wpm: number; accuracy: number };
+  | { type: "finish"; wpm: number; accuracy: number }
+  /** The host ends the lobby for everyone. */
+  | { type: "disband" };
 
 export interface Player {
   id: number;
@@ -96,6 +100,8 @@ export function parse(data: string | ArrayBuffer): ClientMessage | null {
       if (!integer(wpm, 999) || !integer(accuracy, 100)) return null;
       return { type: "finish", wpm, accuracy };
     }
+    case "disband":
+      return { type: "disband" };
     default:
       return null;
   }

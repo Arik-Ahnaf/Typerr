@@ -48,7 +48,7 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 | `src/update.rs`, `src/update/` | Updater worker; `release.rs` (GitHub API, HTTPS limits), `archive.rs` (validation/extraction), `install.rs` (portable replace, pacman, recovery) |
 | `src/multiplayer.rs` | Multiplayer messages and the background WebSocket worker (no iced) |
 | `src/profile_picture.rs` | Bounded image decode, EXIF orientation, crop geometry, atomic `avatar.png` save |
-| `src/ui/` | Native widgets: `typing_panel`, `caret`, `page_host` (synchronous input forwarding, redraw scheduling), `chrome` (header/footer), `score`, `dashboard/` (cards, `charts`, `plot`), `settings_page`, `name_prompt`, `picture_prompt`, `update_prompt`, `multiplayer` (create, join and lobby modals, race strip), `multiplayer_score` (race results page), `blur`, `sizing` (window presets), `theme` |
+| `src/ui/` | Native widgets: `typing_panel`, `caret`, `page_host` (synchronous input forwarding, redraw scheduling), `chrome` (header/footer), `score`, `dashboard/` (cards, `charts`, `plot`), `settings_page`, `name_prompt`, `picture_prompt`, `update_prompt`, `multiplayer` (create, join, joining, failed and lobby modals, host buttons), `match_updater` (header message on the race page), `multiplayer_score` (race results page), `blur`, `sizing` (window presets), `theme` |
 | `server/` | Race server: `src/index.ts` (routes, lobby codes, rate limit), `src/room.ts` (one Durable Object per lobby), `src/protocol.ts` (messages and validation), `test/` |
 | `build.rs` | Validates `themes/*.json` and generates colour constants; Windows icon/version resource via `llvm-rc` |
 | `themes/` | Dracula, Gruvbox, VSCode palettes (shared schema; sources in `themes/README.md`) |
@@ -90,8 +90,9 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 - `src/multiplayer.rs` and `server/src/protocol.ts` describe the same messages; change them together. A breaking change needs a new path version (`/v1/rooms`), because older apps stay in use.
 - The app uses the server in `TYPERR_SERVER`, or else the deployed one (`SERVER` in `src/multiplayer.rs`). It connects only when the user creates or joins a lobby.
 - The deployed server is live for every released app. Deploy only when the user asks, and never rename or remove it.
-- Lobbies hold 2 to 10 players and exist while somebody is connected. The longest-connected player is the host, and only the host can start. The host's app generates the text from its selected course.
-- A race runs from the shared start (4 s countdown) rather than the first key, ignores Tab and option changes, and is left with Escape, Dashboard or Settings. It is saved to local history like any completed test, and the host's course never replaces the player's saved one.
+- Lobbies hold 2 to 10 players and exist while somebody is connected. The longest-connected player is the host, and only the host can start a race or disband the lobby. The host's app generates the text from its selected course when the race starts.
+- Guests go straight to the race page; the host reaches it with Start in the lobby modal and begins each race with Play. Typing, Tab and options do nothing there until the race runs. The Match-Updater shows the countdown and lobby news, with a name chip only when the message is about a player.
+- A race runs from the shared start (4 s countdown) rather than the first key, ignores Tab and option changes, and is left with Escape, the header's leave button, Dashboard or Settings. It is saved to local history like any completed test, and the host's course never replaces the player's saved one.
 - Typing stays local; positions go out at most twice a second. Results are ranked by WPM, then accuracy, and are self-reported (no cheat protection).
 - The room must survive hibernation: keep its state in storage or socket attachments, never in fields.
 
@@ -127,8 +128,9 @@ The Figma file is the source of truth for visuals; `design_references/*.png` are
 | Settings | `91:26` (Save button `159:12`) |
 | Name setter modal | `122:10` |
 | Profile picture modal | `143:15` |
-| Multiplayer modals | `501` (create or join), `808` (join), `655` (lobby) in `Typerr.figcraft` |
-| Multiplayer score | `936` (rows `1007`) in `Typerr.figcraft` |
+| Multiplayer modals | `501` (create or join), `808` (join), `1098` (joining), `1483` (join failed), `655` (lobby) in `Typerr.figcraft` |
+| Race page | `1206` (guest), `1300` (host), `1202` (Match-Updater) in `Typerr.figcraft` |
+| Multiplayer score | `936` (guest), `1372` (host), `1007` (rows) in `Typerr.figcraft` |
 
 ## When to Use the Other Docs
 

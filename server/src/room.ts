@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import {
   CAPACITY,
   COUNTDOWN_MS,
+  DISBANDED,
   MIN_RACERS,
   parse,
   raceLimitMs,
@@ -98,6 +99,13 @@ export class Room extends DurableObject<Env> {
       await this.ctx.storage.setAlarm(Date.now() + raceLimitMs(message.course));
       const { course, text } = message;
       this.broadcast({ type: "race", course, text, startsInMs: COUNTDOWN_MS, racers });
+      return;
+    }
+    if (message.type === "disband") {
+      if (this.players()[0]?.id !== id) return;
+      for (const other of this.sockets()) other.close(DISBANDED, "Disbanded");
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
       return;
     }
     // Late messages from a race that just ended are normal, so they are ignored.

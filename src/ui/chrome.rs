@@ -116,7 +116,7 @@ fn header_button(
     height: f32,
     scale: f32,
 ) -> Element<'static, Message> {
-    let size = 24. * scale;
+    let size = ICON * scale;
     let glyph = icon(bytes, size, size)
         .opacity(opacity)
         .style(|_, _| svg::Style {
@@ -149,35 +149,75 @@ pub(super) fn settings_button(enabled: bool, height: f32, scale: f32) -> Element
     )
 }
 
-/// Typing page only; fades out as the Score page fades in.
+/// Typing page only; fades out as the Score page fades in. In a lobby it leaves.
 fn multiplayer_button(
+    in_lobby: bool,
     enabled: bool,
     opacity: f32,
     height: f32,
     scale: f32,
 ) -> Element<'static, Message> {
+    use super::multiplayer::Event;
+    let (artwork, tip, event): (&'static [u8], _, _) = if in_lobby {
+        (
+            include_bytes!("../../assets/icons/leave.svg"),
+            "Leave lobby (Esc)",
+            Event::Leave,
+        )
+    } else {
+        (
+            include_bytes!("../../assets/icons/multiplayer.svg"),
+            "Multiplayer",
+            Event::Open,
+        )
+    };
     header_button(
-        include_bytes!("../../assets/icons/multiplayer.svg"),
-        "Multiplayer",
-        enabled.then_some(Message::Multiplayer(super::multiplayer::Event::Open)),
+        artwork,
+        tip,
+        enabled.then_some(Message::Multiplayer(event)),
         opacity,
         height,
         scale,
     )
 }
 
+const ICON: f32 = 24.;
+const LEAVE_GAP: f32 = 11.;
+const SETTINGS_GAP: f32 = 8.5;
+
+/// Widest account button: it leaves the centered mode controls and Score hint
+/// clear even with a 16-character name, and more for the Match-Updater. The
+/// margin outside the name does not scale.
+fn account_limit(in_lobby: bool, window: f32, scale: f32) -> f32 {
+    let clearance = if in_lobby { 200. } else { 162. };
+    (window / 2. - 50. - clearance * scale).clamp(70., 200. * scale)
+}
+
+/// Width centered in the header between the branding and the account controls
+/// of a lobby's pages, with a small gap on both sides.
+pub(super) fn lobby_header_room(name: &str, score: bool, window: f32, scale: f32) -> f32 {
+    let account = (measured_width(name, theme::USER_FONT, 20. * scale) + 24. * scale)
+        .min(account_limit(true, window, scale));
+    let icons = if score {
+        ICON + SETTINGS_GAP
+    } else {
+        2. * ICON + LEAVE_GAP + SETTINGS_GAP
+    };
+    let side = (127. * scale).max(account + icons * scale) + 10. * scale;
+    window - 2. * (50. + side)
+}
+
 /// Shared Dashboard and Settings entry points, disabled during completion fades.
 pub fn scaled_user_name(
     name: &str,
+    in_lobby: bool,
     enabled: bool,
     height: f32,
     scale: f32,
     hint_opacity: f32,
 ) -> Element<'_, Message> {
     responsive(move |size| {
-        // Leave the centered mode controls and Score hint clear even with a
-        // 16-character name. The margin outside the name does not scale.
-        let width = (size.width / 2. - 50. - 162. * scale).clamp(70., 200. * scale);
+        let width = account_limit(in_lobby, size.width, scale);
         let account = button(
             container(
                 text(name)
@@ -188,6 +228,7 @@ pub fn scaled_user_name(
                         20. * scale,
                         width - 24. * scale,
                     ))
+                    .wrapping(native_text::Wrapping::None)
                     .line_height(1.0),
             )
             .padding([0., 12. * scale])
@@ -210,14 +251,14 @@ pub fn scaled_user_name(
         });
         let multiplayer = (hint_opacity < 1.).then(|| {
             row![
-                multiplayer_button(enabled, 1. - hint_opacity, height, scale),
-                Space::new().width(11. * scale)
+                multiplayer_button(in_lobby, enabled, 1. - hint_opacity, height, scale),
+                Space::new().width(LEAVE_GAP * scale)
             ]
         });
         container(row![
             multiplayer,
             settings_button(enabled, height, scale),
-            Space::new().width(8.5 * scale),
+            Space::new().width(SETTINGS_GAP * scale),
             account
         ])
         .padding(iced::Padding::ZERO.top(30).right(50))
@@ -542,8 +583,12 @@ pub fn footer(opacity: f32, enabled: bool, scale: f32) -> Element<'static, Messa
 
 /// Fit actual renderer-measured glyphs, including unusually large saved values.
 pub(super) fn fitted_size(content: &str, font: Font, size: f32, width: f32) -> f32 {
+    size * (width / measured_width(content, font, size).max(1.)).min(1.)
+}
+
+pub(super) fn measured_width(content: &str, font: Font, size: f32) -> f32 {
     type NativeParagraph = <Renderer as native_text::Renderer>::Paragraph;
-    let paragraph = NativeParagraph::with_text(native_text::Text {
+    NativeParagraph::with_text(native_text::Text {
         content,
         bounds: Size::INFINITE,
         size: size.into(),
@@ -553,6 +598,6 @@ pub(super) fn fitted_size(content: &str, font: Font, size: f32, width: f32) -> f
         align_y: iced::alignment::Vertical::Top,
         shaping: native_text::Shaping::Basic,
         wrapping: native_text::Wrapping::None,
-    });
-    size * (width / paragraph.min_width().max(1.)).min(1.)
+    })
+    .min_width()
 }

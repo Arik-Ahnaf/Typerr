@@ -21,9 +21,9 @@ When a test ends, Score shows WPM, raw WPM, accuracy, consistency, time and a pe
 
 ## Multiplayer
 
-Click the antenna icon in the header to race 2 to 10 players over the internet. **Create** opens a lobby with a six-digit code to share, and **Join** takes a code from someone else. The host's mode, amount and toggles apply to everyone, and only the host can press **Start**. After a short countdown everyone types the same text, and time runs even before your first keystroke. Tab does nothing during a race, and Escape leaves it.
+Click the antenna icon in the header to race 2 to 10 players over the internet. **Create** opens a lobby with a six-digit code to share, and **Join** takes a code from someone else. The host's mode, amount and toggles apply to everyone, and only the host can press **Start** to open the race page and **Play** to begin the race. Everyone else waits on the race page, where the header shows who joins and what happens next. After a short countdown everyone types the same text, and time runs even before your first keystroke. Tab does nothing during a race, and Escape or the leave icon in the header leaves the lobby.
 
-When you finish, the results fill in as the others do. Next, Retry or Tab takes you back to the lobby for another race. Races also count in your Dashboard.
+When you finish, the results fill in as the others do. The host can press **Start** for another race once everyone is done, and **Exit lobby** leaves. **Disband** on the race page closes the lobby for everyone. Races also count in your Dashboard.
 
 While you are in a lobby, your name, average WPM, race progress and race results are sent to the Typerr race server and shown to the other players. Nothing is sent unless you create or join a lobby.
 

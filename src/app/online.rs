@@ -6,11 +6,12 @@ use super::{App, Message, Page};
 use crate::{
     settings::{Course, Mode},
     ui::{
-        multiplayer::{Lobby, Modal, Player, Standing},
+        match_updater::Update,
+        multiplayer::{Event as Action, Failure, Lobby, Modal, Player},
         multiplayer_score::Racer,
     },
 };
-use iced::{Element, Event, keyboard, widget::Space};
+use iced::{Event, keyboard};
 use std::{
     collections::BTreeMap,
     sync::mpsc::TryRecvError,
@@ -23,20 +24,87 @@ use typerr::{
 };
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(500);
+/// How long the Match-Updater reports an event before it returns to the state.
+const NEWS_DURATION: Duration = Duration::from_secs(3);
 
 pub(super) struct Online {
     pub connection: Connection,
+    pub request: Request,
     /// The latest snapshot; `None` while still connecting.
     pub lobby: Option<multiplayer::Lobby>,
+    /// The local player's race, until they finish.
     pub race: Option<Race>,
+    /// Racers without a result, whether or not the local player has finished.
+    typing: Vec<u32>,
+    news: Option<(Update, Instant)>,
+}
+
+impl Online {
+    pub fn new(connection: Connection, request: Request) -> Self {
+        Self {
+            connection,
+            request,
+            lobby: None,
+            race: None,
+            typing: Vec::new(),
+            news: None,
+        }
+    }
+
+    /// The other players still in the lobby, as far as `ids` names them.
+    fn others<'a>(&'a self, ids: &'a [u32]) -> impl Iterator<Item = &'a multiplayer::Player> {
+        self.lobby.iter().flat_map(move |lobby| {
+            let others = lobby.players.iter().filter(|player| player.id != lobby.you);
+            others.filter(|player| ids.contains(&player.id))
+        })
+    }
+
+    fn can_play(&self) -> bool {
+        self.typing.is_empty()
+            && self
+                .lobby
+                .as_ref()
+                .is_some_and(|lobby| lobby.is_host() && lobby.players.len() >= 2 && !lobby.racing)
+    }
+
+    /// Who came or went since the last snapshot.
+    fn note_players(&mut self, next: &multiplayer::Lobby, now: Instant) {
+        let Some(last) = &self.lobby else { return };
+        let missing = |from: &multiplayer::Lobby, player: &multiplayer::Player| {
+            from.players.iter().all(|other| other.id != player.id)
+        };
+        let joined = next.players.iter().filter(|player| missing(last, player));
+        let left = last.players.iter().filter(|player| missing(next, player));
+        let news = joined
+            .map(|player| Update::about(&player.name, "joined the lobby"))
+            .chain(left.map(|player| Update::about(&player.name, "left the lobby")))
+            .last();
+        if let Some(news) = news {
+            self.news = Some((news, now));
+        }
+    }
+
+    /// Who finished since the last results.
+    fn note_results(&mut self, results: &[multiplayer::RaceResult], now: Instant) {
+        let you = self.lobby.as_ref().map(|lobby| lobby.you);
+        let finished = results
+            .iter()
+            .rfind(|result| Some(result.id) != you && self.typing.contains(&result.id));
+        if let Some(result) = finished {
+            self.news = Some((Update::about(&result.name, "finished typing"), now));
+        }
+        self.typing
+            .retain(|id| results.iter().all(|result| result.id != *id));
+    }
 }
 
 pub(super) struct Race {
     start: Instant,
     /// The local player's own choices, restored after the host's course.
     own_course: Course,
-    /// Latest position and speed of the other racers.
-    progress: BTreeMap<u32, (usize, u32)>,
+    racers: usize,
+    /// Latest position of the other racers.
+    progress: BTreeMap<u32, usize>,
     reported_at: Instant,
     reported_position: usize,
 }
@@ -56,10 +124,26 @@ impl App {
             .map_or_else(|| self.main.course(), |race| race.own_course)
     }
 
+    /// The race pages: gathering in the lobby, counting down, or typing.
+    pub(super) fn on_race_page(&self) -> bool {
+        self.page == Page::Typing
+            && self.multiplayer.modal.is_none()
+            && self
+                .online
+                .as_ref()
+                .is_some_and(|online| online.lobby.is_some() || online.race.is_some())
+    }
+
+    /// For the host between races, whether one can start. `None` for guests.
+    pub(super) fn host_can_play(&self) -> Option<bool> {
+        let online = self.online.as_ref()?;
+        let hosting = online.race.is_none() && online.lobby.as_ref()?.is_host();
+        hosting.then(|| online.can_play())
+    }
+
     pub(super) fn connect(&mut self, request: Request) {
         let Some(server) = self.multiplayer_server.clone() else {
-            self.multiplayer
-                .notify("Multiplayer is not available.", true);
+            self.fail_to_connect(request, "Multiplayer is not available");
             return;
         };
         let history = self.score_writer.as_ref().map(ScoreWriter::dashboard);
@@ -68,12 +152,21 @@ impl App {
             Some(data.summary.average_wpm?.round().clamp(0., 999.) as u32)
         };
         let name = self.user_name().to_owned();
-        self.multiplayer.notify("Connecting...", false);
-        self.online = Some(Online {
-            connection: Connection::open(server, request, name, average),
-            lobby: None,
-            race: None,
-        });
+        self.multiplayer
+            .show(Some(Modal::Connecting(request.clone())));
+        let connection = Connection::open(server, request.clone(), name, average);
+        self.online = Some(Online::new(connection, request));
+    }
+
+    fn fail_to_connect(&mut self, request: Request, reason: &str) {
+        self.multiplayer.show(Some(Modal::Failed(Failure {
+            title: match request {
+                Request::Create => "Failed to create lobby",
+                Request::Join(_) => "Failed to join lobby",
+            },
+            reason: reason.into(),
+            retry: Some(request),
+        })));
     }
 
     /// Dropping the connection tells the server. A running race is abandoned.
@@ -84,19 +177,26 @@ impl App {
         }
     }
 
-    pub(super) fn return_to_lobby(&mut self) {
-        self.main.restart();
-        self.page = Page::Typing;
-        self.show_lobby();
-    }
-
-    fn show_lobby(&mut self) {
-        if let Some(lobby) = self.online.as_ref().and_then(|o| o.lobby.as_ref()) {
-            self.multiplayer.show_lobby(lobby_view(lobby));
+    /// The lobby buttons on the race and score pages.
+    pub(super) fn handle_lobby(&mut self, action: Action) {
+        match action {
+            Action::Play if self.host_can_play() == Some(true) => self.request_race(),
+            Action::Disband if self.host_can_play().is_some() => {
+                self.send(ClientMessage::Disband);
+                self.leave_lobby();
+            }
+            Action::Leave => {
+                self.leave_lobby();
+                if self.page == Page::MultiplayerScore {
+                    self.main.restart();
+                    self.page = Page::Typing;
+                }
+            }
+            _ => {}
         }
     }
 
-    pub(super) fn request_race(&mut self) {
+    fn request_race(&mut self) {
         let course = self.main.course();
         let (mode, amount) = match course.mode {
             Mode::Words => (TestMode::Words, course.word_target),
@@ -124,7 +224,7 @@ impl App {
         while let Some(online) = &self.online {
             match online.connection.events.try_recv() {
                 Ok(multiplayer::Event::Message { message, received }) => {
-                    self.receive(message, received);
+                    self.receive(message, received, now);
                 }
                 Ok(multiplayer::Event::Closed(reason)) => self.disconnected(&reason),
                 Err(TryRecvError::Disconnected) => self.disconnected(multiplayer::LOST),
@@ -134,16 +234,21 @@ impl App {
         self.report_progress(now);
     }
 
-    fn receive(&mut self, message: ServerMessage, received: Instant) {
+    fn receive(&mut self, message: ServerMessage, received: Instant, now: Instant) {
         let Some(online) = &mut self.online else {
             return;
         };
         match message {
             ServerMessage::Lobby(lobby) => {
+                online.note_players(&lobby, now);
+                let entered = online.lobby.is_none();
+                let hosting = lobby.is_host();
+                let view = lobby_view(&lobby);
                 online.lobby = Some(lobby);
-                // During a race and on its score page the lobby stays in the background.
-                if self.multiplayer.modal.is_some() {
-                    self.show_lobby();
+                if entered && !hosting {
+                    self.multiplayer.show(None);
+                } else if entered || matches!(self.multiplayer.modal, Some(Modal::Lobby(_))) {
+                    self.multiplayer.show_lobby(view);
                 }
             }
             ServerMessage::Race {
@@ -155,12 +260,16 @@ impl App {
                 let start = received + Duration::from_millis(starts_in_ms.min(60_000));
                 self.start_race(course, text, start, &racers);
             }
-            ServerMessage::Progress { id, position, wpm } => {
+            ServerMessage::Progress { id, position, .. } => {
                 if let Some(racer) = online.race.as_mut().and_then(|r| r.progress.get_mut(&id)) {
-                    *racer = (position, wpm);
+                    *racer = position;
                 }
             }
             ServerMessage::Results { complete, results } => {
+                online.note_results(&results, now);
+                if complete {
+                    online.typing.clear();
+                }
                 let you = online.lobby.as_ref().map(|lobby| lobby.you);
                 self.multiplayer.results = results
                     .into_iter()
@@ -197,7 +306,7 @@ impl App {
             || text.is_empty()
             || text.chars().any(char::is_control)
         {
-            self.disconnected("The race needs a newer version of Typerr.");
+            self.disconnected("The race needs a newer version of Typerr");
             return;
         }
         let own_course = self.own_course();
@@ -205,13 +314,16 @@ impl App {
             return;
         };
         let you = online.lobby.as_ref().map(|lobby| lobby.you);
+        online.typing = racers.to_vec();
+        online.news = None;
         online.race = Some(Race {
             start,
             own_course,
+            racers: racers.len(),
             progress: racers
                 .iter()
                 .filter(|id| Some(**id) != you)
-                .map(|id| (*id, (0, 0)))
+                .map(|id| (*id, 0))
                 .collect(),
             reported_at: start,
             reported_position: 0,
@@ -230,6 +342,7 @@ impl App {
         }
         self.multiplayer.show(None);
         self.multiplayer.results.clear();
+        self.multiplayer.ended = None;
         self.main.set_course(race_course);
         self.main.replace(text);
         // Unlike a solo test, time runs from the shared start, not the first key.
@@ -276,20 +389,32 @@ impl App {
     }
 
     fn disconnected(&mut self, reason: &str) {
-        let racing = self.racing();
-        self.leave_lobby();
-        // Finished results stay on screen; everywhere else the user should know.
-        if self.page == Page::MultiplayerScore {
+        let Some(online) = &mut self.online else {
             return;
+        };
+        let request = online.request.clone();
+        let code = online.lobby.as_ref().map(|lobby| lobby.code.clone());
+        let connecting = code.is_none() && online.race.is_none();
+        self.leave_lobby();
+        if connecting {
+            self.fail_to_connect(request, reason);
+        } else if self.page == Page::MultiplayerScore {
+            // Finished results stay on screen.
+            self.multiplayer.ended = Some(reason.into());
+        } else {
+            // Only a dropped connection leaves a lobby worth going back to.
+            let retry = code.filter(|_| reason == multiplayer::LOST);
+            self.multiplayer.show(Some(Modal::Failed(Failure {
+                title: "Disconnected from the lobby",
+                reason: reason.into(),
+                retry: retry.map(Request::Join),
+            })));
         }
-        if racing || matches!(self.multiplayer.modal, Some(Modal::Lobby(_))) {
-            self.multiplayer.show(Some(Modal::Choice));
-        }
-        self.multiplayer.notify(reason, true);
     }
 
-    /// During a race only typing counts. Escape, Dashboard and Settings leave it.
-    pub(super) fn allowed_in_race(&mut self, message: &Message, now: Instant) -> bool {
+    /// On the race pages only typing counts, and only once the race has started.
+    /// Escape, Dashboard and Settings leave the lobby.
+    pub(super) fn allowed_in_lobby(&mut self, message: &Message, now: Instant) -> bool {
         use keyboard::{Key, key::Named};
         match message {
             Message::Native(Event::Keyboard(keyboard::Event::KeyPressed { key, .. }))
@@ -307,53 +432,63 @@ impl App {
             Message::Native(_)
             | Message::Dashboard
             | Message::OpenSettings
+            | Message::Multiplayer(_)
             | Message::OpenConnection(_) => true,
             _ => false,
         }
     }
 
-    pub(super) fn race_strip(&self, scale: f32) -> Element<'_, Message> {
-        let Some(race) = self.race() else {
-            return Space::new().into();
+    /// What the Match-Updater says: the countdown, a recent event, or else what
+    /// the race or lobby is waiting for.
+    pub(super) fn match_update(&self, now: Instant) -> Update {
+        let Some(online) = &self.online else {
+            return Update::plain(self.multiplayer.ended.as_deref().unwrap_or_default());
         };
-        let now = Instant::now();
-        let left = race.start.saturating_duration_since(now);
-        let countdown = (!left.is_zero()).then(|| left.as_secs_f64().ceil() as u64);
-        crate::ui::multiplayer::race_strip(countdown, self.standings(race, now), scale)
+        if let Some(race) = &online.race {
+            let left = race.start.saturating_duration_since(now);
+            if !left.is_zero() {
+                let seconds = left.as_secs_f64().ceil();
+                return Update::plain(format!("Race starts in {seconds}"));
+            }
+        }
+        if let Some((news, since)) = &online.news
+            && now.saturating_duration_since(*since) < NEWS_DURATION
+        {
+            return news.clone();
+        }
+        if let Some(race) = &online.race {
+            return self.race_update(online, race);
+        }
+        let mut typing = online.others(&online.typing);
+        match (typing.next(), typing.count()) {
+            (Some(player), 0) => Update::about(&player.name, "is still typing"),
+            (Some(_), more) => Update::plain(format!("Waiting for {} players to finish", more + 1)),
+            (None, _) => match &online.lobby {
+                Some(lobby) if lobby.is_host() => {
+                    Update::plain(format!("Lobby code: {}", lobby.code))
+                }
+                _ => Update::plain("Waiting for the host to start"),
+            },
+        }
     }
 
-    /// Furthest first. Racers who left the lobby are dropped.
-    fn standings(&self, race: &Race, now: Instant) -> Vec<Standing> {
-        let players = self
-            .online
-            .as_ref()
-            .and_then(|online| online.lobby.as_ref())
-            .map_or(&[][..], |lobby| &lobby.players);
-        let mut standings = vec![(
-            self.main.session.position(),
-            Standing {
-                name: self.user_name().into(),
-                wpm: whole(self.main.statistics.wpm(self.main.elapsed(now)), 999.),
-                local: true,
-            },
-        )];
-        standings.extend(players.iter().filter_map(|player| {
-            let (position, wpm) = *race.progress.get(&player.id)?;
-            let name = player.name.clone();
-            Some((
-                position,
-                Standing {
-                    name,
-                    wpm,
-                    local: false,
-                },
-            ))
-        }));
-        standings.sort_by_key(|(position, _)| std::cmp::Reverse(*position));
-        standings
-            .into_iter()
-            .map(|(_, standing)| standing)
-            .collect()
+    /// Who is ahead, until somebody finishes.
+    fn race_update(&self, online: &Online, race: &Race) -> Update {
+        let finished = race.racers.saturating_sub(online.typing.len());
+        if finished > 0 {
+            return Update::plain(format!("{finished} of {} finished", race.racers));
+        }
+        let position = self.main.session.position();
+        let leader = online
+            .others(&online.typing)
+            .filter_map(|player| Some((race.progress.get(&player.id)?, player)))
+            .filter(|(other, _)| **other > position)
+            .max_by_key(|(other, _)| **other);
+        match leader {
+            Some((_, player)) => Update::about(&player.name, "is in the lead"),
+            None if position > 0 => Update::plain("You are in the lead"),
+            None => Update::plain("Go!"),
+        }
     }
 }
 
@@ -362,7 +497,6 @@ fn whole(value: f64, max: f64) -> u32 {
 }
 
 fn lobby_view(lobby: &multiplayer::Lobby) -> Lobby {
-    let alone = lobby.players.len() < 2;
     Lobby {
         code: lobby.code.clone(),
         capacity: lobby.capacity,
@@ -374,15 +508,6 @@ fn lobby_view(lobby: &multiplayer::Lobby) -> Lobby {
                 average_wpm: player.average_wpm,
             })
             .collect(),
-        status: if lobby.racing {
-            "Waiting for the race to finish"
-        } else if alone {
-            "Share the code so others can join"
-        } else if lobby.is_host() {
-            "Everyone races the test you picked on the typing page"
-        } else {
-            "Waiting for the host to start"
-        },
-        can_start: lobby.is_host() && !alone && !lobby.racing,
+        can_start: lobby.players.len() >= 2,
     }
 }
