@@ -56,12 +56,14 @@ fn group(
         .into()
 }
 
-/// Fixed Figma header artwork: 38px keyboard, 5px gap, 84px wordmark.
-pub fn brand() -> Element<'static, Message> {
-    scaled_brand(1.)
+/// Header scale shared by every page, so the branding never changes size when
+/// navigating. The typing page is the reference, including its font-size limit.
+pub fn header_scale(size: Size, line_height: f32) -> f32 {
+    super::sizing::Preset::for_typing(size, line_height).scale()
 }
 
-pub fn scaled_brand(scale: f32) -> Element<'static, Message> {
+/// Figma header artwork: 38px keyboard, 5px gap, 84px wordmark.
+pub fn brand(scale: f32) -> Element<'static, Message> {
     static WORDMARK: std::sync::OnceLock<image::Handle> = std::sync::OnceLock::new();
     let wordmark = WORDMARK.get_or_init(|| {
         let mut pixels =
@@ -89,6 +91,14 @@ pub fn scaled_brand(scale: f32) -> Element<'static, Message> {
     )
     .padding(iced::Padding::ZERO.top(30. + 2. * scale).left(50))
     .into()
+}
+
+/// Invisible Home hit target covering the branding.
+pub(super) fn home_button(scale: f32) -> iced::widget::Button<'static, Message> {
+    button(Space::new().width(127. * scale).height(30. * scale))
+        .padding(0)
+        .on_press(Message::BackToTyping)
+        .style(|_, _| button::Style::default())
 }
 
 pub(super) fn settings_button(enabled: bool, height: f32) -> Element<'static, Message> {
@@ -122,10 +132,12 @@ pub fn scaled_user_name(
     enabled: bool,
     height: f32,
     scale: f32,
+    hint_opacity: f32,
 ) -> Element<'_, Message> {
     responsive(move |size| {
         // Leave the centered Score hint clear even with a 16-character name.
-        let width = (size.width / 2. - 188. * scale).clamp(70., 200. * scale);
+        let width =
+            (size.width / 2. - (188. + 22. * hint_opacity) * scale).clamp(70., 200. * scale);
         let account = button(
             container(
                 text(name)
@@ -165,20 +177,25 @@ pub fn scaled_user_name(
     .into()
 }
 
-/// The restart hint belongs to the fixed header, independently of Score scaling.
-pub fn restart_hint(opacity: f32) -> Element<'static, Message> {
+/// Half the restart hint's width at header scale 1, plus a 12px gap.
+pub(super) const HINT_CLEARANCE: f32 = (50. + 5. + 141.) * HINT_SIZE / 2. + 12.;
+const HINT_SIZE: f32 = 1.2;
+
+/// The restart hint belongs to the shared header and scales with the branding.
+pub fn restart_hint(opacity: f32, header_scale: f32) -> Element<'static, Message> {
+    let scale = HINT_SIZE * header_scale;
     let key = container(
         text("Tab")
             .font(theme::SEMIBOLD_FONT)
-            .size(16)
+            .size(16. * scale)
             .line_height(1.0)
             .color(theme::alpha(theme::palette().background, opacity)),
     )
-    .center_x(50)
-    .center_y(25)
+    .center_x(50. * scale)
+    .center_y(25. * scale)
     .style(move |_| container::Style {
         background: Some(theme::alpha(theme::palette().pending, opacity).into()),
-        border: iced::Border::default().rounded(8),
+        border: iced::Border::default().rounded(8. * scale),
         ..Default::default()
     });
     let label = text("to start a new test")
@@ -186,16 +203,22 @@ pub fn restart_hint(opacity: f32) -> Element<'static, Message> {
         .size(fitted_size(
             "to start a new test",
             theme::SEMIBOLD_FONT,
-            16.,
-            141.,
+            16. * scale,
+            141. * scale,
         ))
         .wrapping(native_text::Wrapping::None)
         .line_height(1.0)
         .color(theme::alpha(theme::palette().pending, opacity));
-    container(row![key, container(label).width(141).center_y(25)].spacing(5))
-        .padding(iced::Padding::ZERO.top(30))
-        .center_x(Fill)
-        .into()
+    container(
+        row![
+            key,
+            container(label).width(141. * scale).center_y(25. * scale)
+        ]
+        .spacing(5. * scale),
+    )
+    .padding(iced::Padding::ZERO.top(30))
+    .center_x(Fill)
+    .into()
 }
 
 pub fn header(

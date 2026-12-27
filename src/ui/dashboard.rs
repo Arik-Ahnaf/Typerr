@@ -1,4 +1,4 @@
-//! Figma Dashboard 86:50: fixed header above a 974px scrollable composition.
+//! Figma Dashboard 86:50: pinned header above a 974px scrollable composition.
 mod charts;
 mod plot;
 #[cfg(test)]
@@ -8,7 +8,7 @@ use super::{chrome, theme};
 use crate::app::Message;
 use canvas::{Frame, Path, Stroke, Text};
 use iced::advanced::text::{self as native_text, Paragraph};
-use iced::widget::{button, canvas, container, responsive, scrollable, stack, text, tooltip};
+use iced::widget::{canvas, container, responsive, scrollable, stack, text, tooltip};
 use iced::{Element, Font, Point, Rectangle, Renderer, Size, Theme, Vector, mouse};
 use typerr::storage::{DashboardData, TestMode};
 
@@ -16,6 +16,14 @@ const NA: &str = "N/A";
 const HEADER_HEIGHT: f32 = 75.;
 const DESIGN_HEIGHT: f32 = 974.;
 const BODY_HEIGHT: f32 = DESIGN_HEIGHT - HEADER_HEIGHT;
+
+/// Narrower windows hide the greeting to keep the header uncluttered.
+const GREETING_MIN_WIDTH: f32 = 900.;
+
+/// The body starts below the shared header, which scales with the branding.
+fn header_height(header_scale: f32) -> f32 {
+    30. + (HEADER_HEIGHT - 30.) * header_scale
+}
 
 /// Scale the fixed preset surface; keep glyphs and artwork undistorted.
 #[derive(Clone, Copy)]
@@ -426,41 +434,51 @@ pub fn view<'a>(
     name: &'a str,
     avatar: &'a iced::widget::image::Handle,
     course: crate::settings::Course,
+    line_height: f32,
 ) -> Element<'a, Message> {
     responsive(move |size| {
+        let header_scale = chrome::header_scale(size, line_height);
         let factor = super::sizing::Preset::for_window(size).scale();
         let preset_size = Size::new(700. * factor, BODY_HEIGHT * factor);
         let scale = Scale::new(preset_size);
         let content = scale.content();
         let avatar_center = scale.point(Point::new(95., 125.));
         let avatar = super::picture_prompt::avatar(avatar, 80. * content);
-        let greeting_text = format!("Good Afternoon, {name}");
-        let greeting_size = fitted_size(
-            &greeting_text,
-            theme::USER_FONT,
-            20.,
-            (size.width - 290.).max(1.),
-        );
-        let greeting = container(
-            iced::widget::row![
-                chrome::settings_button(true, 25.),
-                text(greeting_text)
-                    .font(theme::USER_FONT)
-                    .size(greeting_size)
-                    .line_height(1.25)
-                    .color(theme::palette().orange)
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
+        // Keep the greeting right of the centered hint, past the 20px settings
+        // button, its 10px gap, and the 70px page margin. Narrow windows put the
+        // name on its own line instead of shrinking the text too far.
+        let greeting_width =
+            (size.width / 2. - chrome::HINT_CLEARANCE * header_scale - 100.).max(1.);
+        let greeting_base = 20. * header_scale;
+        let fitted =
+            |value: &str| fitted_size(value, theme::USER_FONT, greeting_base, greeting_width);
+        let mut greeting_text = format!("Good Afternoon, {name}");
+        let mut greeting_size = fitted(&greeting_text);
+        if greeting_size < 0.75 * greeting_base {
+            greeting_size = fitted("Good Afternoon,").min(fitted(name));
+            greeting_text = format!("Good Afternoon,\n{name}");
+        }
+        let greeting = (size.width >= GREETING_MIN_WIDTH).then(|| {
+            text(greeting_text)
+                .font(theme::USER_FONT)
+                .size(greeting_size)
+                .line_height(1.25)
+                .align_x(iced::Right)
+                .wrapping(native_text::Wrapping::None)
+                .color(theme::palette().orange)
+        });
+        let account = container(
+            iced::widget::row![chrome::settings_button(true, 25.), greeting]
+                .spacing(10)
+                .align_y(iced::Center),
         )
         .width(iced::Fill)
         .align_x(iced::Right)
-        .padding(iced::Padding::ZERO.top(30).right(70));
+        // Center on the branding artwork: 30px margin, 2px inset, 26px height.
+        .center_y(2. * (30. + 15. * header_scale))
+        .padding(iced::Padding::ZERO.right(70));
         let home = tooltip(
-            button(iced::widget::Space::new().width(124).height(40))
-                .padding(0)
-                .on_press(Message::BackToTyping)
-                .style(|_, _| button::Style::default()),
+            chrome::home_button(header_scale),
             "New test (Tab)",
             tooltip::Position::Bottom,
         );
@@ -493,9 +511,10 @@ pub fn view<'a>(
                     .width(iced::Fill)
                     .height(iced::Fill)
             )
-            .padding(iced::Padding::ZERO.top(HEADER_HEIGHT)),
-            chrome::brand(),
-            greeting,
+            .padding(iced::Padding::ZERO.top(header_height(header_scale))),
+            chrome::brand(header_scale),
+            chrome::restart_hint(1., header_scale),
+            account,
             container(home).padding(iced::Padding::ZERO.left(50).top(30)),
         ]
         .width(iced::Fill)

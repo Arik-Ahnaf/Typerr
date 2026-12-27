@@ -18,11 +18,13 @@ fn body_scrolls_at_each_preset_while_header_and_hit_targets_stay_fixed() {
         Size::new(1800., 1000.),
     ] {
         let scale = super::super::sizing::Preset::for_window(size).scale();
+        let header = header_height(chrome::header_scale(size, 20.));
         let mut view = view(
             None,
             "Eric",
             &picture.avatar,
             crate::settings::Course::default(),
+            20.,
         );
         let mut tree = Tree::new(&view);
         let node =
@@ -69,7 +71,7 @@ fn body_scrolls_at_each_preset_while_header_and_hit_targets_stay_fixed() {
         let before = capture(&view, &tree, &mut renderer);
         let avatar_center = Point::new(
             (size.width - 700. * scale) / 2. + 95. * scale,
-            HEADER_HEIGHT + 80. * scale,
+            header + 80. * scale,
         );
         let click = mouse::Event::ButtonPressed(mouse::Button::Left);
         assert!(
@@ -95,7 +97,7 @@ fn body_scrolls_at_each_preset_while_header_and_hit_targets_stay_fixed() {
             Point::new(size.width / 2., size.height - 50.),
         );
         let after = capture(&view, &tree, &mut renderer);
-        let header_bytes = size.width as usize * HEADER_HEIGHT as usize * 4;
+        let header_bytes = size.width as usize * header as usize * 4;
         assert_eq!(
             &before[..header_bytes],
             &after[..header_bytes],
@@ -163,5 +165,51 @@ fn body_scrolls_at_each_preset_while_header_and_hit_targets_stay_fixed() {
             capture(&view, &tree, &mut renderer),
             "scroll returns to the original geometry"
         );
+    }
+}
+
+#[test]
+fn greeting_is_hidden_below_900px_wide() {
+    let mut renderer =
+        iced::futures::executor::block_on(Renderer::new(theme::FONT, 16.into(), Some("tiny-skia")))
+            .unwrap();
+    let picture = crate::profile_picture::Picture::default();
+    for (width, shown) in [(700., false), (899., false), (900., true), (1000., true)] {
+        let size = Size::new(width, 400.);
+        let mut view = view(
+            None,
+            "Eric",
+            &picture.avatar,
+            crate::settings::Course::default(),
+            20.,
+        );
+        let mut tree = Tree::new(&view);
+        let node =
+            view.as_widget_mut()
+                .layout(&mut tree, &renderer, &layout::Limits::new(size, size));
+        let bounds = Rectangle::with_size(size);
+        renderer.reset(bounds);
+        view.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &Theme::Dark,
+            &iced::advanced::renderer::Style {
+                text_color: theme::palette().correct,
+            },
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &bounds,
+        );
+        let pixels = renderer.screenshot(
+            Size::new(size.width as u32, size.height as u32),
+            1.,
+            theme::palette().background,
+        );
+        // The greeting is the header's only warm-coloured (red over blue) content.
+        let header = &pixels[..width as usize * header_height(1.) as usize * 4];
+        let greeting = header
+            .chunks(4)
+            .any(|pixel| pixel[0] > pixel[2].saturating_add(40));
+        assert_eq!(greeting, shown, "{width}px");
     }
 }

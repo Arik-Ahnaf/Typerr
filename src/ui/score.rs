@@ -295,16 +295,16 @@ impl canvas::Program<Message> for ScoreCanvas<'_> {
     }
 }
 
-pub fn view(score: &Score, opacity: f32, enabled: bool) -> Element<'_, Message> {
+pub fn view(score: &Score, opacity: f32, enabled: bool, line_height: f32) -> Element<'_, Message> {
     responsive(move |size| {
         // Preserve the reference proportions, including glyphs and hit targets.
-        // The shared header is composed separately by App and stays fixed-size.
+        // The shared header is composed separately by App and uses the header scale.
         let scale = super::sizing::Preset::for_window(size).scale();
         stack![
             container(scaled_view(score, opacity, enabled, scale))
                 .center_x(iced::Fill)
                 .center_y(iced::Fill),
-            super::chrome::restart_hint(opacity),
+            super::chrome::restart_hint(opacity, super::chrome::header_scale(size, line_height)),
         ]
         .into()
     })

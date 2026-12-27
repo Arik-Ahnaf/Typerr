@@ -503,9 +503,10 @@ fn section<'a>(
         )
         .into()
 }
-pub fn view(state: &State) -> Element<'_, Message> {
+pub fn view(state: &State, line_height: f32) -> Element<'_, Message> {
     responsive(move |size| {
         let scale = Scale::new(size);
+        let header_scale = chrome::header_scale(size, line_height);
         let search_scale = scale.search_scale();
         let search = text_input("Search Settings...", &state.query)
             .id(SEARCH)
@@ -644,10 +645,6 @@ pub fn view(state: &State) -> Element<'_, Message> {
         .style(panel_style);
         let body = column![search, row![categories, options].spacing(10. * scale.x)]
             .spacing(10. * search_scale);
-        let home = button(Space::new().width(124).height(40))
-            .padding(0)
-            .on_press(Message::BackToTyping)
-            .style(|_, _| button::Style::default());
         stack![
             container(
                 container(body)
@@ -657,9 +654,9 @@ pub fn view(state: &State) -> Element<'_, Message> {
             )
             .center_x(Fill)
             .center_y(Fill),
-            chrome::brand(),
-            chrome::restart_hint(1.),
-            container(home).padding(Padding::ZERO.left(50).top(30)),
+            chrome::brand(header_scale),
+            chrome::restart_hint(1., header_scale),
+            container(chrome::home_button(header_scale)).padding(Padding::ZERO.left(50).top(30)),
         ]
         .width(Fill)
         .height(Fill)

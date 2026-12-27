@@ -104,7 +104,7 @@ Use isolated `XDG_DATA_HOME`/`XDG_CONFIG_HOME` (or `LOCALAPPDATA`) when launchin
 
 ## Design References
 
-The Figma file is the source of truth for visuals; `design_references/*.png` are renders of the same pages. Colourful rectangles in frames named "Outline" only mark layout areas and must not be drawn. Page bodies scale through the discrete presets in `src/ui/sizing.rs` (100/125/150/200%); header branding stays fixed.
+The Figma file is the source of truth for visuals; `design_references/*.png` are renders of the same pages. Colourful rectangles in frames named "Outline" only mark layout areas and must not be drawn. Page bodies scale through the discrete presets in `src/ui/sizing.rs` (100/125/150/200%); the header branding and "Tab" hint use the typing page's scale on every page.
 
 | Page | Figma node |
 |---|---|
