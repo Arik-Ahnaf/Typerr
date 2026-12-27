@@ -1,4 +1,5 @@
-//! Multiplayer modals from FigCraft: create-or-join (501) and the lobby (655).
+//! Multiplayer modals from FigCraft: create-or-join (501), join (808) and the
+//! lobby (655).
 //! Interface only. Joining, racing, and real lobby data need the backend.
 use super::{chrome::fitted_size, theme};
 use crate::app::Message;
@@ -6,11 +7,16 @@ use iced::{
     Border, Color, Element, Fill, Padding, Size,
     widget::{
         Space, button, column, container, hover, responsive, row, scrollable, stack, svg, text,
+        text_input,
     },
 };
 
 const CHOICE_SIZE: Size = Size::new(500., 200.);
+const JOIN_SIZE: Size = Size::new(500., 200.);
 const LOBBY_SIZE: Size = Size::new(500., 300.);
+/// Lobby codes are this many digits, like the design's sample.
+const CODE_LENGTH: usize = 6;
+pub const CODE_INPUT: &str = "lobby-code";
 /// The design's stand-in for a player's profile picture.
 const AVATAR: Color = Color::from_rgb8(0xD9, 0xD9, 0xD9);
 
@@ -20,6 +26,8 @@ pub enum Event {
     Close,
     Create,
     Join,
+    /// Keyboard focus only: the lobby code field.
+    EditCode,
     CopyCode,
     Start,
 }
@@ -57,14 +65,17 @@ impl Lobby {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Modal {
     Choice,
+    /// The lobby code typed so far.
+    Join(String),
     Lobby(Lobby),
 }
 
 impl Modal {
-    /// Keyboard order; the first entry is the primary action.
+    /// Keyboard order.
     fn actions(&self) -> [Event; 3] {
         match self {
             Self::Choice => [Event::Create, Event::Join, Event::Close],
+            Self::Join(_) => [Event::EditCode, Event::Join, Event::Close],
             Self::Lobby(_) => [Event::Start, Event::Close, Event::CopyCode],
         }
     }
@@ -80,8 +91,9 @@ pub struct State {
 
 impl State {
     pub fn show(&mut self, modal: Option<Modal>) {
+        // The join modal opens ready to type the code.
+        self.focus = matches!(modal, Some(Modal::Join(_))).then_some(0);
         self.modal = modal;
-        self.focus = None;
     }
 
     pub fn move_focus(&mut self, backwards: bool) {
@@ -91,6 +103,25 @@ impl State {
             (Some(index), false) => (index + 1) % 3,
             (Some(index), true) => (index + 2) % 3,
         });
+    }
+
+    pub fn edit_code(&mut self, value: &str) {
+        if let Some(Modal::Join(code)) = &mut self.modal {
+            *code = value
+                .chars()
+                .filter(char::is_ascii_digit)
+                .take(CODE_LENGTH)
+                .collect();
+            self.focus = Some(0);
+        }
+    }
+
+    /// The typed lobby code once it is complete.
+    pub fn complete_code(&self) -> Option<&str> {
+        match &self.modal {
+            Some(Modal::Join(code)) if code.len() == CODE_LENGTH => Some(code),
+            _ => None,
+        }
     }
 
     pub fn focused(&self) -> Option<Event> {
@@ -104,6 +135,7 @@ pub fn view<'a>(modal: &'a Modal, state: &'a State) -> Element<'a, Message> {
         let scale = super::sizing::Preset::for_window(size).scale();
         let (size, contents) = match modal {
             Modal::Choice => (CHOICE_SIZE, choice(state.focused(), scale)),
+            Modal::Join(code) => (JOIN_SIZE, join(code, state.focused(), scale)),
             Modal::Lobby(lobby) => (LOBBY_SIZE, lobby_view(lobby, state.focused(), scale)),
         };
         let card = container(contents)
@@ -255,6 +287,69 @@ fn choice(focused: Option<Event>, scale: f32) -> Element<'static, Message> {
             ),
             456.,
             20.,
+            scale,
+        ),
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+fn join<'a>(code: &'a str, focused: Option<Event>, scale: f32) -> Element<'a, Message> {
+    const BUTTON: [f32; 3] = [45., 20., 16.];
+    let field = text_input("Type here...", code)
+        .id(CODE_INPUT)
+        .on_input(Message::LobbyCode)
+        .font(if code.is_empty() {
+            theme::ITALIC_FONT
+        } else {
+            theme::FONT
+        })
+        .size(16. * scale)
+        .line_height(1.25)
+        .padding([12.5 * scale, 16. * scale])
+        .width(420. * scale)
+        .style(move |_, _| text_input::Style {
+            background: theme::palette().control_background.into(),
+            border: Border::default().rounded(12. * scale),
+            icon: theme::palette().pending,
+            placeholder: theme::palette().pending,
+            value: theme::palette().correct,
+            selection: theme::palette().pending,
+        });
+    stack![
+        at(
+            text("Type lobby code")
+                .font(theme::PROPORTIONAL_BOLD_FONT)
+                .size(24. * scale)
+                .line_height(1.25),
+            40.,
+            26.,
+            scale,
+        ),
+        at(field, 40., 64., scale),
+        at(
+            row![
+                action(
+                    "Join",
+                    Event::Join,
+                    focused,
+                    theme::palette().sky,
+                    BUTTON,
+                    scale
+                ),
+                action(
+                    "Cancel",
+                    Event::Close,
+                    focused,
+                    theme::palette().control_background,
+                    BUTTON,
+                    scale
+                ),
+            ]
+            .spacing(20. * scale),
+            140.,
+            129.,
             scale,
         ),
     ]

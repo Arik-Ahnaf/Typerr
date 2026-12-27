@@ -57,3 +57,9 @@
 - **Files:** src/ui/multiplayer_score.rs, src/ui/multiplayer.rs, src/ui/score.rs, src/app.rs, src/ui/theme.rs, themes/
 - **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass, including new navigation and bar width tests. Compared a headless render with the design at 700×400 and inspected 1001×501 (ten racers, 16-character name) and 1920×1080, plus Gruvbox and VSCode. No live window or Windows check.
 - **Limitations:** No multiplayer backend: results are sample data, no race runs, and nothing is saved to history. The design's new Join modal (node 808) is not built.
+
+## 2026-12-27 12:52 +06 — Join lobby modal
+- **What:** Added the "Type lobby code" modal from `Typerr.figcraft` (node 808), opened by Join in the create-or-join modal. The code field is focused on open and keeps six digits, matching the design's sample code. Until a backend exists, Join (or Enter) with a complete code opens the sample lobby under that code. PageHost gained a mode where a modal's text field and the app both receive keys.
+- **Files:** src/ui/multiplayer.rs, src/ui/page_host.rs, src/app.rs
+- **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass, including new keyboard and native text field tests. Compared a headless render with the design at 700×400 and inspected 1920×1080. No live window or Windows check.
+- **Limitations:** Any six digits are accepted, and the joined lobby shows the host's view with Start, because the design has no guest view.

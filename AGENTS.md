@@ -114,7 +114,7 @@ The Figma file is the source of truth for visuals; `design_references/*.png` are
 | Settings | `91:26` (Save button `159:12`) |
 | Name setter modal | `122:10` |
 | Profile picture modal | `143:15` |
-| Multiplayer modals | `501` (create or join), `655` (lobby) in `Typerr.figcraft` |
+| Multiplayer modals | `501` (create or join), `808` (join), `655` (lobby) in `Typerr.figcraft` |
 | Multiplayer score | `936` (rows `1007`) in `Typerr.figcraft` |
 
 ## When to Use the Other Docs
