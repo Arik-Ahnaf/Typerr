@@ -15,7 +15,8 @@
     "pink": "#FF79C6"
   },
   "accents": {
-    "blue": "#0088FF"
+    "blue": "#0088FF",
+    "sky": "#00AAFF"
   },
   "roles": {
     "BACKGROUND": "background",
@@ -25,6 +26,8 @@
     "INCORRECT": "red",
     "CYAN": "cyan",
     "BLUE": "blue",
-    "ORANGE": "orange"
+    "ORANGE": "orange",
+    "PURPLE": "purple",
+    "SKY": "sky"
   }
 }

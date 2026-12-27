@@ -26,6 +26,20 @@ pub const SAVE_FONT: Font = Font {
     weight: iced::font::Weight::Bold,
     ..FONT
 };
+/// The proportional cut used by the multiplayer modals.
+pub const PROPORTIONAL_FONT: Font = Font::with_name("Google Sans Code Proportional");
+pub const PROPORTIONAL_MEDIUM_FONT: Font = Font {
+    weight: iced::font::Weight::Medium,
+    ..PROPORTIONAL_FONT
+};
+pub const PROPORTIONAL_SEMIBOLD_FONT: Font = Font {
+    weight: iced::font::Weight::Semibold,
+    ..PROPORTIONAL_FONT
+};
+pub const PROPORTIONAL_BOLD_FONT: Font = Font {
+    weight: iced::font::Weight::Bold,
+    ..PROPORTIONAL_FONT
+};
 pub const LINE_HEIGHT: f32 = 20.0;
 pub const INSET: f32 = 20.0;
 pub const VERTICAL_INSET: f32 = 15.0;
@@ -57,6 +71,8 @@ pub struct Palette {
     pub cyan: Color,
     pub blue: Color,
     pub orange: Color,
+    pub purple: Color,
+    pub sky: Color,
 }
 mod dracula {
     use super::*;
@@ -122,6 +138,8 @@ mod tests {
                 ("CYAN", palette.cyan),
                 ("BLUE", palette.blue),
                 ("ORANGE", palette.orange),
+                ("PURPLE", palette.purple),
+                ("SKY", palette.sky),
             ] {
                 let key = json["roles"][role].as_str().unwrap();
                 let hex = json["colors"][key]

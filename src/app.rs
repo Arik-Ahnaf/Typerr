@@ -58,6 +58,7 @@ pub struct App {
     settings_page: crate::ui::settings_page::State,
     settings_task: iced::Task<Message>,
     key_sounds: crate::sound::KeySounds,
+    multiplayer: crate::ui::multiplayer::State,
 }
 
 struct MainTyping {
@@ -139,6 +140,7 @@ impl MainTyping {
 pub enum Message {
     OpenSettings,
     Settings(crate::ui::settings_page::Event),
+    Multiplayer(crate::ui::multiplayer::Event),
     ChoosePicture,
     ZoomPicture(f32),
     PanPicture(iced::Vector),
@@ -198,6 +200,7 @@ impl Default for App {
             settings_page: crate::ui::settings_page::State::default(),
             settings_task: iced::Task::none(),
             key_sounds: crate::sound::KeySounds::default(),
+            multiplayer: crate::ui::multiplayer::State::default(),
         }
     }
 }
@@ -270,12 +273,18 @@ impl App {
         std::mem::replace(&mut self.settings_task, iced::Task::none())
     }
 
-    fn advance(&mut self, now: Instant) {
-        self.picture.poll();
+    /// Update offers wait until no test is running and no other modal is open.
+    fn poll_updater(&mut self) {
         let safe = matches!(self.page, Page::Score | Page::Dashboard | Page::Settings)
             || (self.page == Page::Typing && self.main.started.is_none());
-        self.updater
-            .poll(safe && !self.needs_name() && !self.picture.modal());
+        self.updater.poll(
+            safe && !self.needs_name() && !self.picture.modal() && self.multiplayer.modal.is_none(),
+        );
+    }
+
+    fn advance(&mut self, now: Instant) {
+        self.picture.poll();
+        self.poll_updater();
         if self.updater.visible {
             self.main.amount_picker = None;
         }
@@ -339,10 +348,7 @@ impl App {
             self.settings_page.save_result =
                 Some(Err(format!("Could not save course preferences: {error}")));
         }
-        let safe = matches!(self.page, Page::Score | Page::Dashboard | Page::Settings)
-            || (self.page == Page::Typing && self.main.started.is_none());
-        self.updater
-            .poll(safe && !self.needs_name() && !self.picture.modal());
+        self.poll_updater();
         if self.updater.visible {
             self.main.amount_picker = None;
         }
@@ -504,6 +510,10 @@ impl App {
             }
             return;
         }
+        if self.multiplayer.modal.is_some() {
+            self.handle_multiplayer(message);
+            return;
+        }
         if let Message::Native(Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Character(key),
             modifiers,
@@ -543,6 +553,17 @@ impl App {
             }
             Message::Settings(event) if self.page == Page::Settings => {
                 self.settings_task = self.settings_page.update(event);
+            }
+            Message::Multiplayer(crate::ui::multiplayer::Event::Open)
+                if self.page == Page::Typing =>
+            {
+                self.main.amount_picker = None;
+                // Like leaving the page: a running test does not survive the modal.
+                if self.main.started.is_some() {
+                    self.main.restart();
+                }
+                self.multiplayer
+                    .show(Some(crate::ui::multiplayer::Modal::Choice));
             }
             Message::ChoosePicture if self.page == Page::Dashboard => self.picture.choose(),
             Message::Dashboard if matches!(self.page, Page::Typing | Page::Score) => {
@@ -688,6 +709,55 @@ impl App {
         }
     }
 
+    /// The open modal owns all input except window focus changes.
+    fn handle_multiplayer(&mut self, message: Message) {
+        use crate::ui::multiplayer::{Event as Action, Lobby, Modal};
+        use keyboard::{Key, key::Named};
+        let action = match message {
+            Message::Multiplayer(action) => Some(action),
+            Message::Native(Event::Window(window::Event::Focused)) => {
+                self.focused = true;
+                None
+            }
+            Message::Native(Event::Window(window::Event::Unfocused)) => {
+                self.focused = false;
+                None
+            }
+            Message::Native(Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(key),
+                modifiers,
+                repeat: false,
+                ..
+            })) if self.focused
+                && !modifiers.control()
+                && !modifiers.alt()
+                && !modifiers.logo() =>
+            {
+                match key {
+                    Named::Escape => Some(Action::Close),
+                    Named::Tab => {
+                        self.multiplayer.move_focus(modifiers.shift());
+                        None
+                    }
+                    Named::Enter | Named::Space => self.multiplayer.focused(),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        match (action, &self.multiplayer.modal) {
+            (Some(Action::Close), _) => self.multiplayer.show(None),
+            (Some(Action::Create), Some(Modal::Choice)) => {
+                self.multiplayer.show(Some(Modal::Lobby(Lobby::sample())));
+            }
+            (Some(Action::CopyCode), Some(Modal::Lobby(lobby))) => {
+                self.settings_task = iced::clipboard::write(lobby.code.clone());
+            }
+            // Joining and starting a race wait for the multiplayer backend.
+            _ => {}
+        }
+    }
+
     fn typing_view(&self, opacity: f32, enabled: bool) -> Element<'_, Message> {
         responsive(move |size| {
             let preset = crate::ui::sizing::Preset::for_typing(size, self.settings.line_height());
@@ -770,7 +840,8 @@ impl App {
             );
         }
         let opacity = self.page.score_opacity();
-        let enabled = !self.updater.visible && !self.needs_name();
+        let enabled =
+            !self.updater.visible && !self.needs_name() && self.multiplayer.modal.is_none();
         let typing: Element<'_, Message> = if self.page == Page::Score {
             Space::new().width(iced::Fill).height(iced::Fill).into()
         } else {
@@ -845,6 +916,12 @@ impl App {
             stack![
                 page,
                 iced::widget::opaque(crate::ui::update_prompt::view(&self.updater))
+            ]
+            .into()
+        } else if let Some(modal) = &self.multiplayer.modal {
+            stack![
+                page,
+                iced::widget::opaque(crate::ui::multiplayer::view(modal, &self.multiplayer))
             ]
             .into()
         } else {
@@ -1034,6 +1111,7 @@ mod tests {
             settings_page: crate::ui::settings_page::State::default(),
             settings_task: iced::Task::none(),
             key_sounds: crate::sound::KeySounds::default(),
+            multiplayer: crate::ui::multiplayer::State::default(),
         }
     }
 
@@ -1364,6 +1442,58 @@ mod tests {
         );
         assert_eq!(app.main.session.position(), 1);
         assert_eq!(app.main.deadline, Some(now + Duration::from_secs(30)));
+    }
+
+    #[test]
+    fn multiplayer_modals_isolate_input_and_navigate_by_keyboard() {
+        use crate::ui::multiplayer::{Event as Action, Lobby, Modal};
+        let press = |named| key(Key::Named(named), None, Modifiers::empty());
+        let mut app = app("ab cd");
+        app.main.mode = Mode::Time;
+        app.update(key(
+            Key::Character("a".into()),
+            Some("a"),
+            Modifiers::empty(),
+        ));
+        assert!(app.main.deadline.is_some());
+        app.update(Message::Multiplayer(Action::Open));
+        assert_eq!(app.multiplayer.modal, Some(Modal::Choice));
+        assert!(app.main.deadline.is_none() && app.main.started.is_none());
+        app.updater.phase = typerr::update::Phase::Available;
+        let generation = app.main.generation;
+        for message in [
+            Message::Dashboard,
+            Message::OpenSettings,
+            Message::SelectMode(Mode::Words),
+            Message::Multiplayer(Action::Join),
+            key(Key::Character(",".into()), Some(","), Modifiers::CTRL),
+            key(Key::Character("a".into()), Some("a"), Modifiers::empty()),
+            press(Named::Backspace),
+            press(Named::Enter), // Nothing is focused yet.
+        ] {
+            app.update(message);
+            assert_eq!(app.multiplayer.modal, Some(Modal::Choice));
+            assert_eq!(app.page, Page::Typing);
+            assert_eq!(app.main.mode, Mode::Time);
+            assert_eq!(app.main.session.position(), 0);
+            assert_eq!(app.main.generation, generation);
+            assert!(!app.updater.visible);
+        }
+        app.update(press(Named::Tab));
+        app.update(press(Named::Enter));
+        assert_eq!(app.multiplayer.modal, Some(Modal::Lobby(Lobby::sample())));
+        assert_eq!(app.multiplayer.focused(), None);
+        app.update(Message::Multiplayer(Action::Start));
+        assert!(app.multiplayer.modal.is_some());
+        app.update(key(Key::Named(Named::Tab), None, Modifiers::SHIFT));
+        assert_eq!(app.multiplayer.focused(), Some(Action::CopyCode));
+        app.update(press(Named::Escape));
+        assert!(app.multiplayer.modal.is_none());
+        assert!(app.updater.visible, "a waiting update offer follows");
+        app.updater.dismiss();
+        app.page = Page::Score;
+        app.update(Message::Multiplayer(Action::Open));
+        assert!(app.multiplayer.modal.is_none());
     }
 
     #[test]
@@ -1939,6 +2069,32 @@ mod tests {
         assert_eq!(app.main.generation, generation);
         click(&mut app, 377.0, 45.0, mouse::Button::Left);
         assert_eq!(app.main.monitor(), "120s");
+        use crate::ui::multiplayer::Modal;
+        for (size, scale) in [
+            (iced::Size::new(700., 400.), 1.),
+            (iced::Size::new(1920., 1080.), 2.),
+        ] {
+            // Modal coordinates from the design, relative to the 700 x 400 page.
+            let modal_click = |app: &mut App, x: f32, y: f32| {
+                click_at_size(
+                    app,
+                    size.width / 2. + (x - 350.) * scale,
+                    size.height / 2. + (y - 200.) * scale,
+                    mouse::Button::Left,
+                    size,
+                );
+            };
+            for closing in [(568., 132.), (410., 325.)] {
+                app.update(Message::Multiplayer(crate::ui::multiplayer::Event::Open));
+                assert_eq!(app.multiplayer.modal, Some(Modal::Choice));
+                if closing.1 > 300. {
+                    modal_click(&mut app, 291., 230.);
+                    assert!(matches!(app.multiplayer.modal, Some(Modal::Lobby(_))));
+                }
+                modal_click(&mut app, closing.0, closing.1);
+                assert!(app.multiplayer.modal.is_none(), "{size:?} {closing:?}");
+            }
+        }
         app.page = Page::Score;
         let generation = app.main.generation;
         click(&mut app, 615.0, 45.0, mouse::Button::Left);

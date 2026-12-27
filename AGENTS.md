@@ -45,7 +45,7 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 | `src/storage.rs`, `src/storage/` | `ScoreStore`, background `ScoreWriter` worker, checked-in parameterized `*.sql` queries, schema v1 |
 | `src/update.rs`, `src/update/` | Updater worker; `release.rs` (GitHub API, HTTPS limits), `archive.rs` (validation/extraction), `install.rs` (portable replace, pacman, recovery) |
 | `src/profile_picture.rs` | Bounded image decode, EXIF orientation, crop geometry, atomic `avatar.png` save |
-| `src/ui/` | Native widgets: `typing_panel`, `caret`, `page_host` (synchronous input forwarding, redraw scheduling), `chrome` (header/footer), `score`, `dashboard/` (cards, `charts`, `plot`), `settings_page`, `name_prompt`, `picture_prompt`, `update_prompt`, `blur`, `sizing` (window presets), `theme` |
+| `src/ui/` | Native widgets: `typing_panel`, `caret`, `page_host` (synchronous input forwarding, redraw scheduling), `chrome` (header/footer), `score`, `dashboard/` (cards, `charts`, `plot`), `settings_page`, `name_prompt`, `picture_prompt`, `update_prompt`, `multiplayer` (lobby modals, interface only), `blur`, `sizing` (window presets), `theme` |
 | `build.rs` | Validates `themes/*.json` and generates colour constants; Windows icon/version resource via `llvm-rc` |
 | `themes/` | Dracula, Gruvbox, VSCode palettes (shared schema; sources in `themes/README.md`) |
 | `sounds/` | Embedded key press sound (Mixkit free sound effect) |
@@ -114,6 +114,7 @@ The Figma file is the source of truth for visuals; `design_references/*.png` are
 | Settings | `91:26` (Save button `159:12`) |
 | Name setter modal | `122:10` |
 | Profile picture modal | `143:15` |
+| Multiplayer modals | `501` (create or join), `655` (lobby) in `Typerr.figcraft` |
 
 ## When to Use the Other Docs
 
