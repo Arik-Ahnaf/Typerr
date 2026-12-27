@@ -26,7 +26,8 @@
 - **Personal dashboard.** See your lifetime stats, personal bests for every mode, a 12-month activity calendar, an all-time WPM chart, and a history of every test that you can filter by date, mode and options.
 - **Your profile.** Pick a name and a profile picture.
 - **Make it yours.** Choose a font size, a font (Google Sans Code, JetBrains Mono, IBM Plex Mono or DM Mono), a caret style (Line, Block or Underline) and a theme (Dracula, Gruvbox or VSCode).
-- **Works offline.** Your results stay on your computer. When you're online, Typerr lets you know when a new version is out and can update itself.
+- **Multiplayer races.** Create a lobby, share its six-digit code, and race 2 to 10 players on the same text.
+- **Works offline.** Everything except multiplayer works without a connection, and your history stays on your computer. When you're online, Typerr lets you know when a new version is out and can update itself.
 
 ## Download
 

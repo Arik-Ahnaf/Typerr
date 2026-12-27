@@ -62,6 +62,7 @@ pub struct App {
     settings_task: iced::Task<Message>,
     key_sounds: crate::sound::KeySounds,
     multiplayer: crate::ui::multiplayer::State,
+    /// `None` in tests, which must not reach the network.
     multiplayer_server: Option<String>,
     online: Option<online::Online>,
 }
@@ -247,7 +248,7 @@ impl App {
             score_writer: ScoreWriter::start_default(),
             updater: typerr::update::Updater::start(startup),
             settings,
-            multiplayer_server: typerr::multiplayer::server(),
+            multiplayer_server: Some(typerr::multiplayer::server()),
             ..Self::default()
         };
         app.key_sounds.set_enabled(settings.sound);

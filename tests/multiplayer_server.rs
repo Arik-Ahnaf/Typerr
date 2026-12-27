@@ -1,18 +1,15 @@
-//! Runs the app's connection against a real race server. Start one with
-//! `npm run dev` in `server/`, then run
-//! `TYPERR_SERVER=ws://localhost:8787 cargo test --locked --test multiplayer_server -- --ignored`.
+//! Runs the app's connection against a real race server: the deployed one, or
+//! the one in `TYPERR_SERVER`. See "Multiplayer Server" in BUILD.md.
 use std::{thread::sleep, time::Duration};
 use typerr::{
     multiplayer::{
-        ClientMessage, Connection, Course, Event, Lobby, Request, SERVER_VARIABLE, ServerMessage,
-        server,
+        ClientMessage, Connection, Course, Event, Lobby, Request, ServerMessage, server,
     },
     storage::TestMode,
 };
 
 fn open(request: Request, name: &str) -> Connection {
-    let server = server().unwrap_or_else(|| panic!("set {SERVER_VARIABLE}"));
-    Connection::open(server, request, name.into(), || Some(80))
+    Connection::open(server(), request, name.into(), || Some(80))
 }
 
 /// Waits for the first message that `pick` accepts.

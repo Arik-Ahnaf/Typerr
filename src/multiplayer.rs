@@ -14,8 +14,8 @@ use tungstenite::{
     protocol::WebSocketConfig, stream::MaybeTlsStream,
 };
 
-/// The deployed server, such as `wss://typerr-multiplayer.<subdomain>.workers.dev`.
-const SERVER: Option<&str> = None;
+/// The deployed server. Released apps keep using this address, so it must stay up.
+const SERVER: &str = "wss://typerr-multiplayer.onlyforworldwideaccess.workers.dev";
 /// Overrides `SERVER`, for example `ws://localhost:8787` for `npm run dev`.
 pub const SERVER_VARIABLE: &str = "TYPERR_SERVER";
 
@@ -30,11 +30,11 @@ const MAX_MESSAGE: usize = 64 * 1024;
 pub const LOST: &str = "Lost the connection to the multiplayer server.";
 const UNREACHABLE: &str = "Could not reach the multiplayer server.";
 
-pub fn server() -> Option<String> {
+pub fn server() -> String {
     std::env::var(SERVER_VARIABLE)
         .ok()
         .filter(|server| !server.is_empty())
-        .or_else(|| SERVER.map(Into::into))
+        .unwrap_or_else(|| SERVER.into())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

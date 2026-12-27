@@ -67,13 +67,15 @@ Tests use in-memory or temporary SQLite databases and fixture directories; they 
 | Run locally on port 8787, without a Cloudflare account | `npm run dev` |
 | Deploy to Cloudflare (after `npx wrangler login`) | `npm run deploy` |
 
-To race against yourself, keep `npm run dev` running and start the app twice from the repository root, each with its own data so the names differ:
+To race against yourself, keep `npm run dev` running and start the app twice from the repository root, each with its own data. The empty settings file matters: without one, both copies would share and change the repository's `settings.json`.
 
 ```sh
-XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) TYPERR_SERVER=ws://localhost:8787 cargo run --locked
+dir=$(mktemp -d) && mkdir $dir/typerr && echo '{}' > $dir/typerr/settings.json && XDG_DATA_HOME=$dir XDG_CONFIG_HOME=$dir TYPERR_SERVER=ws://localhost:8787 cargo run --locked
 ```
 
-`TYPERR_SERVER=ws://localhost:8787 cargo test --locked --test multiplayer_server -- --ignored` runs the app's connection against that server. After the first deployment, set `SERVER` in `src/multiplayer.rs` to the `wss://` address that `npm run deploy` prints.
+Leave out `TYPERR_SERVER` to use the deployed server.
+
+`TYPERR_SERVER=ws://localhost:8787 cargo test --locked --test multiplayer_server -- --ignored` runs the app's connection against that server, or against the deployed one without `TYPERR_SERVER`.
 
 ## Release Build
 

@@ -59,7 +59,7 @@ impl App {
     pub(super) fn connect(&mut self, request: Request) {
         let Some(server) = self.multiplayer_server.clone() else {
             self.multiplayer
-                .notify("Multiplayer is not available yet.", true);
+                .notify("Multiplayer is not available.", true);
             return;
         };
         let history = self.score_writer.as_ref().map(ScoreWriter::dashboard);

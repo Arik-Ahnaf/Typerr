@@ -88,7 +88,8 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 
 **Multiplayer**
 - `src/multiplayer.rs` and `server/src/protocol.ts` describe the same messages; change them together. A breaking change needs a new path version (`/v1/rooms`), because older apps stay in use.
-- The app finds the server through `TYPERR_SERVER`, then the `SERVER` constant in `src/multiplayer.rs`. With neither, Create and Join say multiplayer is not available. It connects only when the user creates or joins a lobby.
+- The app uses the server in `TYPERR_SERVER`, or else the deployed one (`SERVER` in `src/multiplayer.rs`). It connects only when the user creates or joins a lobby.
+- The deployed server is live for every released app. Deploy only when the user asks, and never rename or remove it.
 - Lobbies hold 2 to 10 players and exist while somebody is connected. The longest-connected player is the host, and only the host can start. The host's app generates the text from its selected course.
 - A race runs from the shared start (4 s countdown) rather than the first key, ignores Tab and option changes, and is left with Escape, Dashboard or Settings. It is saved to local history like any completed test, and the host's course never replaces the player's saved one.
 - Typing stays local; positions go out at most twice a second. Results are ranked by WPM, then accuracy, and are self-reported (no cheat protection).
