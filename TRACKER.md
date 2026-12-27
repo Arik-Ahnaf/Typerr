@@ -63,3 +63,15 @@
 - **Files:** src/ui/multiplayer.rs, src/ui/page_host.rs, src/app.rs
 - **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass, including new keyboard and native text field tests. Compared a headless render with the design at 700×400 and inspected 1920×1080. No live window or Windows check.
 - **Limitations:** Any six digits are accepted, and the joined lobby shows the host's view with Start, because the design has no guest view.
+
+## 2026-12-27 13:05 +06 — Multiplayer backend foundation
+- **What:** Added the race server (`server/`, a Cloudflare Worker with one Durable Object per lobby) and connected the app to it. Create, Join and Start now use live lobbies of 2 to 10 players: the host's text and a shared start time go to everyone, positions are relayed during the race, and the results page fills in as racers finish. A rematch keeps the lobby. Added tungstenite for WebSockets on a background thread. Connection messages, the lobby status line, and the countdown and standings strip are undesigned placeholders.
+- **Files:** server/, src/multiplayer.rs, src/app/online.rs, src/app.rs, src/ui/multiplayer.rs, src/ui/multiplayer_score.rs, tests/multiplayer_server.rs
+- **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass; 9 server tests pass in Cloudflare's local runtime. Three app instances without windows completed a race and a rematch through `wrangler dev`, with headless renders inspected at 700×400 and 1920×1080. Secure connections and certificate rejection checked against public hosts. Notice collection succeeds for Linux and Windows metadata.
+- **Limitations:** Not deployed, so `SERVER` is unset and released builds report multiplayer as unavailable. No live window, two-machine or Windows check. Results are self-reported, a dropped player cannot rejoin a running race, and other players' pictures are not sent.
+
+## 2026-12-27 13:24 +06 — Race server deployed
+- **What:** Deployed `server/` to Tars's Cloudflare account (free plan) and made its address the app's default, so multiplayer works without setup. `TYPERR_SERVER` still overrides it. The user guides now cover multiplayer and what it sends. Fixed the two-copies test command, which made both copies write to the repository's `settings.json`.
+- **Files:** src/multiplayer.rs, src/app.rs, BUILD.md, README.md, packaging/README.md, packaging/windows/README.md
+- **Verified:** `tests/multiplayer_server.rs` ran a two-player race through the deployed server four times, the last with the default address. `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass.
+- **Limitations:** Not checked between two separate machines or on Windows.

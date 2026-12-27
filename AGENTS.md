@@ -24,7 +24,8 @@ The foundation is complete (current version is in `Cargo.toml`, 2.3.0 at the tim
 | Updater | ureq (rustls, gzip), semver, sha2, zip, tar, flate2, tempfile | see `Cargo.toml` |
 | Images / dialogs | image (png, jpeg only), rfd native file dialog | =0.25.10, =0.17.2 |
 | Audio | rodio (`playback`, `hound` WAV decoding only; ALSA on Linux, WASAPI on Windows) | =0.23.0 |
-| Other | rand (word generation, seeded in tests), serde_json (settings; build-time theme validation) | =0.10.3, 1.0 |
+| Multiplayer | App: tungstenite (WebSocket over the updater's rustls), serde. Server: TypeScript on Cloudflare Workers with a SQLite-backed Durable Object, free plan | =0.30.0; see `server/package.json` |
+| Other | rand (word generation, seeded in tests), serde_json (settings, multiplayer messages; build-time theme validation) | =0.10.3, 1.0 |
 | Testing | `cargo test` (unit tests in modules, integration tests in `tests/`) | |
 | Packaging | makepkg, cargo-xwin, NSIS | see [PACKAGING.md](PACKAGING.md) |
 
@@ -36,6 +37,7 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 |---|---|
 | `src/main.rs` | Updater bootstrap, settings/theme load, font registration, window setup, app launch |
 | `src/app.rs` | App state and messages: Typing/Transition/Score/MultiplayerScore/Dashboard/Settings pages, modes, countdown, course options, modals |
+| `src/app/online.rs` | Lobby and race state: connects the multiplayer worker to the modals, typing page and results |
 | `src/engine.rs` | Pure typing engine: target, entered characters, correctness, completion (no iced) |
 | `src/words.rs` | Embedded word list (`assets/words/english.txt`, 200 words) and 500-token generation with punctuation/numbers |
 | `src/layout.rs` | Pure measured-cell wrapping, visual lines, caret and separator positions (no iced) |
@@ -44,8 +46,10 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 | `src/sound.rs` | Optional key press sound: embedded `sounds/*.wav` clip decoded once, audio device opened only while the setting is on |
 | `src/storage.rs`, `src/storage/` | `ScoreStore`, background `ScoreWriter` worker, checked-in parameterized `*.sql` queries, schema v1 |
 | `src/update.rs`, `src/update/` | Updater worker; `release.rs` (GitHub API, HTTPS limits), `archive.rs` (validation/extraction), `install.rs` (portable replace, pacman, recovery) |
+| `src/multiplayer.rs` | Multiplayer messages and the background WebSocket worker (no iced) |
 | `src/profile_picture.rs` | Bounded image decode, EXIF orientation, crop geometry, atomic `avatar.png` save |
-| `src/ui/` | Native widgets: `typing_panel`, `caret`, `page_host` (synchronous input forwarding, redraw scheduling), `chrome` (header/footer), `score`, `dashboard/` (cards, `charts`, `plot`), `settings_page`, `name_prompt`, `picture_prompt`, `update_prompt`, `multiplayer` (lobby modals, interface only), `multiplayer_score` (race results page, sample data only), `blur`, `sizing` (window presets), `theme` |
+| `src/ui/` | Native widgets: `typing_panel`, `caret`, `page_host` (synchronous input forwarding, redraw scheduling), `chrome` (header/footer), `score`, `dashboard/` (cards, `charts`, `plot`), `settings_page`, `name_prompt`, `picture_prompt`, `update_prompt`, `multiplayer` (create, join and lobby modals, race strip), `multiplayer_score` (race results page), `blur`, `sizing` (window presets), `theme` |
+| `server/` | Race server: `src/index.ts` (routes, lobby codes, rate limit), `src/room.ts` (one Durable Object per lobby), `src/protocol.ts` (messages and validation), `test/` |
 | `build.rs` | Validates `themes/*.json` and generates colour constants; Windows icon/version resource via `llvm-rc` |
 | `themes/` | Dracula, Gruvbox, VSCode palettes (shared schema; sources in `themes/README.md`) |
 | `sounds/` | Embedded key press sound (Mixkit free sound effect) |
@@ -81,6 +85,15 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 - Lookup order: user config file, then working directory, then beside the executable. Writes are atomic; if the original location is unwritable, a merged copy goes to the user config dir. Never overwrite malformed JSON.
 - Settings page edits apply only on Save, and take effect after restart, except `sound`, which applies on Save. When on, each printable key or Backspace on the Typing page plays the clip (overlapping, never blocking input); an audio device failure is logged once and typing continues silently. Course choices save automatically when a control changes them, never on typing or redraws.
 - The avatar is saved as a 512 × 512 `avatar.png` in the user config dir; inputs are capped (20 MiB, 8192 px per axis).
+
+**Multiplayer**
+- `src/multiplayer.rs` and `server/src/protocol.ts` describe the same messages; change them together. A breaking change needs a new path version (`/v1/rooms`), because older apps stay in use.
+- The app uses the server in `TYPERR_SERVER`, or else the deployed one (`SERVER` in `src/multiplayer.rs`). It connects only when the user creates or joins a lobby.
+- The deployed server is live for every released app. Deploy only when the user asks, and never rename or remove it.
+- Lobbies hold 2 to 10 players and exist while somebody is connected. The longest-connected player is the host, and only the host can start. The host's app generates the text from its selected course.
+- A race runs from the shared start (4 s countdown) rather than the first key, ignores Tab and option changes, and is left with Escape, Dashboard or Settings. It is saved to local history like any completed test, and the host's course never replaces the player's saved one.
+- Typing stays local; positions go out at most twice a second. Results are ranked by WPM, then accuracy, and are self-reported (no cheat protection).
+- The room must survive hibernation: keep its state in storage or socket attachments, never in fields.
 
 **Updater**
 - At most one stable-release check per launch against `Arik-Ahnaf/Typerr`, honouring the persisted HTTP 403/429 cooldown (`update-check-retry-at`). Check errors are silent (logged only). Offers wait until no test is running.

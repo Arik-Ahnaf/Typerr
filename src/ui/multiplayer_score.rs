@@ -1,5 +1,5 @@
 //! Multiplayer results page from FigCraft (936, rows 1007).
-//! Interface only: a backend will supply real race results.
+//! The race server supplies the results; see `app/online.rs`.
 use super::{chrome::fitted_size, multiplayer::placeholder_avatar, theme};
 use crate::app::Message;
 use iced::{
@@ -20,7 +20,8 @@ pub struct Racer {
     pub accuracy: u32,
 }
 
-/// The design's sample race in placement order, until a backend supplies one.
+/// The design's sample race in placement order.
+#[cfg(test)]
 pub fn sample() -> Vec<Racer> {
     [
         (132, 98),

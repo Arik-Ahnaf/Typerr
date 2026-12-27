@@ -70,6 +70,11 @@ impl Statistics {
         });
     }
 
+    /// Speed so far, without freezing a score.
+    pub fn wpm(&self, elapsed: Duration) -> f64 {
+        rate(self.correct, elapsed.as_secs_f64())
+    }
+
     pub fn finish(&self, elapsed: Duration) -> Score {
         let seconds = elapsed.as_secs_f64();
         let mut score = Score {

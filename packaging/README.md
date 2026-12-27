@@ -19,6 +19,14 @@ Type to begin. Backspace removes one character; Tab starts a new test at any tim
 
 When a test ends, Score shows WPM, raw WPM, accuracy, consistency, time and a performance graph. Corrected mistakes still count against accuracy. **Next** starts new text and **Retry** repeats the same text.
 
+## Multiplayer
+
+Click the antenna icon in the header to race 2 to 10 players over the internet. **Create** opens a lobby with a six-digit code to share, and **Join** takes a code from someone else. The host's mode, amount and toggles apply to everyone, and only the host can press **Start**. After a short countdown everyone types the same text, and time runs even before your first keystroke. Tab does nothing during a race, and Escape leaves it.
+
+When you finish, the results fill in as the others do. Next, Retry or Tab takes you back to the lobby for another race. Races also count in your Dashboard.
+
+While you are in a lobby, your name, average WPM, race progress and race results are sent to the Typerr race server and shown to the other players. Nothing is sent unless you create or join a lobby.
+
 ## Dashboard and profile
 
 On first launch, enter a name (1–16 characters) and press Enter or Save. Click your name in the header to open Dashboard: lifetime stats, a title based on your average WPM, personal bests for every mode and amount, a 12-month activity calendar, an all-time WPM chart, and a history plot you can filter by date, mode, amount and options. Click the Typerr logo or press Tab to go back to typing.
@@ -37,7 +45,7 @@ Completed tests are saved automatically to `$XDG_DATA_HOME/typerr/scores.db` (or
 
 ## Updates
 
-When Typerr starts, it checks GitHub for a newer stable release. The app works fine offline. If an update is available, the offer waits until you aren't in the middle of a test. Choose **Upgrade and restart** to install it, or **Later** to skip it until the next launch. Downloads are verified before any files change, and your settings and score history are kept. Close any other Typerr windows before upgrading. Update errors go to `updates-errors.log` next to the score database.
+When Typerr starts, it checks GitHub for a newer stable release. Everything except multiplayer works offline. If an update is available, the offer waits until you aren't in the middle of a test. Choose **Upgrade and restart** to install it, or **Later** to skip it until the next launch. Downloads are verified before any files change, and your settings and score history are kept. Close any other Typerr windows before upgrading. Update errors go to `updates-errors.log` next to the score database.
 
 **Portable copies** update in place and need write access to the application folder. If an update is interrupted, start Typerr again to recover it, and don't delete the `.typerr-update` folder while that happens. **Pacman installs** ask for your password through polkit and install the downloaded package with pacman. If authentication fails, the dialog shows where the package was saved so you can run `sudo pacman -U` yourself.
 
