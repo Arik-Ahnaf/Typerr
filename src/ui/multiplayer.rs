@@ -1,6 +1,7 @@
 //! Multiplayer modals from FigCraft: create-or-join (501), join (808) and the
 //! lobby (655).
-//! Interface only. Joining, racing, and real lobby data need the backend.
+//! The status lines and the race strip are placeholders without a design yet.
+//! `app/online.rs` supplies the lobby data.
 use super::{chrome::fitted_size, theme};
 use crate::app::Message;
 use iced::{
@@ -35,7 +36,8 @@ pub enum Event {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Player {
     pub name: String,
-    pub average_wpm: u32,
+    /// `None` until the player has completed a test.
+    pub average_wpm: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -43,23 +45,10 @@ pub struct Lobby {
     pub code: String,
     pub capacity: usize,
     pub players: Vec<Player>,
-}
-
-impl Lobby {
-    /// The design's sample content, shown until a backend supplies real lobbies.
-    pub fn sample() -> Self {
-        Self {
-            code: "444521".into(),
-            capacity: 10,
-            players: vec![
-                Player {
-                    name: "player-name".into(),
-                    average_wpm: 100,
-                };
-                6
-            ],
-        }
-    }
+    /// Says what the lobby is waiting for.
+    pub status: &'static str,
+    /// Only the host can start, once somebody has joined.
+    pub can_start: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -81,11 +70,27 @@ impl Modal {
     }
 }
 
+/// Connection progress or a problem, shown on the choice and join modals.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notice {
+    pub text: String,
+    pub error: bool,
+}
+
+/// A racer's standing during a race.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Standing {
+    pub name: String,
+    pub wpm: u32,
+    pub local: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct State {
     pub modal: Option<Modal>,
     /// The last race in placement order, shown by the multiplayer score page.
     pub results: Vec<super::multiplayer_score::Racer>,
+    pub notice: Option<Notice>,
     focus: Option<usize>,
 }
 
@@ -94,6 +99,23 @@ impl State {
         // The join modal opens ready to type the code.
         self.focus = matches!(modal, Some(Modal::Join(_))).then_some(0);
         self.modal = modal;
+        self.notice = None;
+    }
+
+    /// Opens the lobby, or refreshes an open one without moving keyboard focus.
+    pub fn show_lobby(&mut self, lobby: Lobby) {
+        if let Some(Modal::Lobby(open)) = &mut self.modal {
+            *open = lobby;
+        } else {
+            self.show(Some(Modal::Lobby(lobby)));
+        }
+    }
+
+    pub fn notify(&mut self, text: impl Into<String>, error: bool) {
+        self.notice = Some(Notice {
+            text: text.into(),
+            error,
+        });
     }
 
     pub fn move_focus(&mut self, backwards: bool) {
@@ -134,8 +156,22 @@ pub fn view<'a>(modal: &'a Modal, state: &'a State) -> Element<'a, Message> {
         // Every preset leaves room for the 500 x 300 lobby inside its window.
         let scale = super::sizing::Preset::for_window(size).scale();
         let (size, contents) = match modal {
-            Modal::Choice => (CHOICE_SIZE, choice(state.focused(), scale)),
-            Modal::Join(code) => (JOIN_SIZE, join(code, state.focused(), scale)),
+            Modal::Choice => (
+                CHOICE_SIZE,
+                stack![
+                    choice(state.focused(), scale),
+                    notice(state.notice.as_ref(), scale)
+                ]
+                .into(),
+            ),
+            Modal::Join(code) => (
+                JOIN_SIZE,
+                stack![
+                    join(code, state.focused(), scale),
+                    notice(state.notice.as_ref(), scale)
+                ]
+                .into(),
+            ),
             Modal::Lobby(lobby) => (LOBBY_SIZE, lobby_view(lobby, state.focused(), scale)),
         };
         let card = container(contents)
@@ -241,6 +277,68 @@ fn outline(focused: bool, status: button::Status, scale: f32) -> f32 {
     } else {
         0.
     }
+}
+
+/// A centered line of small text, `top` below the card's edge.
+fn status_line(content: &str, color: Color, top: f32, scale: f32) -> Element<'_, Message> {
+    container(
+        text(content)
+            .font(theme::PROPORTIONAL_FONT)
+            .size(12. * scale)
+            .line_height(1.25)
+            .color(color),
+    )
+    .padding(Padding::ZERO.top(top * scale))
+    .center_x(Fill)
+    .into()
+}
+
+fn notice(notice: Option<&Notice>, scale: f32) -> Element<'_, Message> {
+    let Some(notice) = notice else {
+        return Space::new().into();
+    };
+    let color = if notice.error {
+        theme::palette().incorrect
+    } else {
+        theme::palette().pending
+    };
+    status_line(&notice.text, color, 179., scale)
+}
+
+/// The countdown, then the racers from first to last, between text and footer.
+pub fn race_strip<'a>(
+    countdown: Option<u64>,
+    standings: Vec<Standing>,
+    scale: f32,
+) -> Element<'a, Message> {
+    let label = |value: String, color| {
+        text(value)
+            .font(theme::PROPORTIONAL_FONT)
+            .size(12. * scale)
+            .line_height(1.25)
+            .color(color)
+    };
+    let palette = theme::palette();
+    let contents: Element<'a, Message> = match countdown {
+        Some(seconds) => label(format!("Race starts in {seconds}"), palette.orange).into(),
+        None => row(standings.into_iter().enumerate().map(|(index, racer)| {
+            let color = if racer.local {
+                palette.correct
+            } else {
+                palette.pending
+            };
+            let text = format!("{}. {} {} wpm", index + 1, racer.name, racer.wpm);
+            label(text, color).into()
+        }))
+        .spacing(16. * scale)
+        .wrap()
+        .into(),
+    };
+    container(container(contents).max_width(600. * scale))
+        .padding(Padding::ZERO.bottom(50. * scale))
+        .center_x(Fill)
+        .align_bottom(Fill)
+        .into()
 }
 
 fn choice(focused: Option<Event>, scale: f32) -> Element<'static, Message> {
@@ -405,6 +503,7 @@ fn lobby_view(lobby: &Lobby, focused: Option<Event>, scale: f32) -> Element<'_, 
         at(row![title, copy].spacing(8. * scale), 20., 20., scale),
         count,
         at(players, 30., 70., scale),
+        status_line(lobby.status, theme::palette().pending, 212., scale),
         at(bar(Fill, 1., theme::palette().correct), 0., 249.5, scale),
         at(
             row![
@@ -412,7 +511,10 @@ fn lobby_view(lobby: &Lobby, focused: Option<Event>, scale: f32) -> Element<'_, 
                     "Start",
                     Event::Start,
                     focused,
-                    theme::palette().purple,
+                    theme::alpha(
+                        theme::palette().purple,
+                        if lobby.can_start { 1. } else { 0.4 }
+                    ),
                     BUTTON,
                     scale
                 ),
@@ -491,7 +593,12 @@ fn player_row(player: &Player, scale: f32) -> Element<'_, Message> {
                 placeholder_avatar(30. * scale),
                 label(player.name.clone(), name_size),
                 Space::new().width(Fill),
-                label(format!("Avg. Wpm: {}", player.average_wpm), 20. * scale),
+                label(
+                    player
+                        .average_wpm
+                        .map_or("Avg. Wpm: N/A".into(), |wpm| format!("Avg. Wpm: {wpm}")),
+                    20. * scale
+                ),
             ]
             .spacing(10. * scale)
             .align_y(iced::Center),

@@ -19,6 +19,8 @@ tempfile = "=3.27.0"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
 rfd = "=0.17.2"
 rodio = { version = "=0.23.0", default-features = false, features = ["playback", "hound"] }
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+serde = { version = "1.0", features = ["derive"] }
 
 [build-dependencies]
 serde_json = "1.0"

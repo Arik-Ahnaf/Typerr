@@ -55,6 +55,26 @@ Use `--locked` on every cargo command; if the lockfile must change, change it de
 
 Tests use in-memory or temporary SQLite databases and fixture directories; they never touch real user data. Passing tests and builds do not verify native GUI behaviour.
 
+## Multiplayer Server
+
+`server/` needs Node.js 22 or newer. Run its commands from that folder:
+
+| Task | Command |
+|---|---|
+| Install tools | `npm ci` |
+| Type check | `npm run check` |
+| Test | `npm test` |
+| Run locally on port 8787, without a Cloudflare account | `npm run dev` |
+| Deploy to Cloudflare (after `npx wrangler login`) | `npm run deploy` |
+
+To race against yourself, keep `npm run dev` running and start the app twice from the repository root, each with its own data so the names differ:
+
+```sh
+XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) TYPERR_SERVER=ws://localhost:8787 cargo run --locked
+```
+
+`TYPERR_SERVER=ws://localhost:8787 cargo test --locked --test multiplayer_server -- --ignored` runs the app's connection against that server. After the first deployment, set `SERVER` in `src/multiplayer.rs` to the `wss://` address that `npm run deploy` prints.
+
 ## Release Build
 
 ```sh
