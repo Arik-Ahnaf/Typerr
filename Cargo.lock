@@ -3917,6 +3917,7 @@ dependencies = [
  "tar",
  "tempfile",
  "tungstenite",
+ "unicode-properties",
  "ureq",
  "zip",
 ]

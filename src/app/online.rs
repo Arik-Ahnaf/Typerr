@@ -1,7 +1,8 @@
 //! Online lobbies and races: connects the multiplayer worker to the pages.
 //!
 //! A race is an ordinary test with a shared text and start time. Typing stays
-//! local; the server only relays positions and collects the results.
+//! local; the server only relays positions and collects the results, which are
+//! shown once and never saved.
 use super::{App, Message, Page};
 use crate::{
     settings::{Course, Mode},
@@ -141,7 +142,26 @@ impl App {
         hosting.then(|| online.can_play())
     }
 
+    /// The name on the race pages, which the lobby may show without some characters.
+    pub(super) fn shown_name(&self) -> &str {
+        self.online
+            .as_ref()
+            .and_then(|online| online.lobby.as_ref())
+            .and_then(|lobby| lobby.players.iter().find(|player| player.id == lobby.you))
+            .map_or(self.user_name(), |player| &player.name)
+    }
+
+    /// Connects, unless the player first has to agree to a changed name.
     pub(super) fn connect(&mut self, request: Request) {
+        let name = multiplayer::online_name(self.user_name());
+        if name == self.user_name() {
+            self.connect_as(request, name);
+        } else {
+            self.multiplayer.show(Some(Modal::Renamed(request, name)));
+        }
+    }
+
+    pub(super) fn connect_as(&mut self, request: Request, name: String) {
         let Some(server) = self.multiplayer_server.clone() else {
             self.fail_to_connect(request, "Multiplayer is not available");
             return;
@@ -151,7 +171,6 @@ impl App {
             let data = history?.recv_timeout(Duration::from_secs(2)).ok()?.ok()?;
             Some(data.summary.average_wpm?.round().clamp(0., 999.) as u32)
         };
-        let name = self.user_name().to_owned();
         self.multiplayer
             .show(Some(Modal::Connecting(request.clone())));
         let connection = Connection::open(server, request.clone(), name, average);
@@ -301,7 +320,7 @@ impl App {
             TestMode::Words => Mode::Words,
             TestMode::Time => Mode::Time,
         };
-        // Scores are stored by course, so an unknown amount must not get that far.
+        // A newer version may offer courses that this one cannot run.
         if !mode.amounts().contains(&course.amount)
             || text.is_empty()
             || text.chars().any(char::is_control)
@@ -338,7 +357,9 @@ impl App {
         };
         match mode {
             Mode::Words => race_course.word_target = course.amount,
-            Mode::Time => race_course.time_limit_seconds = course.amount,
+            Mode::Time => {
+                race_course.time_limit_seconds = course.amount.min(multiplayer::RACE_SECONDS);
+            }
         }
         self.multiplayer.show(None);
         self.multiplayer.results.clear();
@@ -347,8 +368,11 @@ impl App {
         self.main.replace(text);
         // Unlike a solo test, time runs from the shared start, not the first key.
         self.main.started = Some(start);
-        self.main.deadline =
-            (mode == Mode::Time).then(|| start + Duration::from_secs(course.amount.into()));
+        let seconds = match mode {
+            Mode::Words => multiplayer::RACE_SECONDS,
+            Mode::Time => race_course.time_limit_seconds,
+        };
+        self.main.deadline = Some(start + Duration::from_secs(seconds.into()));
         self.page = Page::Typing;
     }
 
@@ -375,6 +399,7 @@ impl App {
     fn report_progress(&mut self, now: Instant) {
         let position = self.main.session.position();
         let wpm = whole(self.main.statistics.wpm(self.main.elapsed(now)), 999.);
+        let accuracy = whole(self.main.statistics.accuracy(), 100.);
         let Some(race) = self.online.as_mut().and_then(|o| o.race.as_mut()) else {
             return;
         };
@@ -385,7 +410,11 @@ impl App {
         }
         race.reported_at = now;
         race.reported_position = position;
-        self.send(ClientMessage::Progress { position, wpm });
+        self.send(ClientMessage::Progress {
+            position,
+            wpm,
+            accuracy,
+        });
     }
 
     fn disconnected(&mut self, reason: &str) {
