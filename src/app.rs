@@ -324,10 +324,9 @@ impl App {
         }
         if self.page == Page::Typing {
             self.main.tick(now);
-            if self.main.mode == Mode::Time
-                && self.main.deadline.is_some_and(|deadline| now >= deadline)
-            {
-                self.finish(self.main.deadline.expect("expired deadline"));
+            // Words mode has a deadline only in a race.
+            if let Some(deadline) = self.main.deadline.filter(|deadline| now >= *deadline) {
+                self.finish(deadline);
             }
         }
         if let Page::Transition { started, .. } = self.page {
@@ -343,6 +342,10 @@ impl App {
         if self.page == Page::Typing {
             self.main.amount_picker = None;
             self.main.score = self.main.statistics.finish(self.main.elapsed(now));
+            if self.racing() {
+                self.finish_race();
+                return;
+            }
             if let Some(writer) = &self.score_writer {
                 let (mode, amount) = match self.main.mode {
                     Mode::Words => (TestMode::Words, self.main.word_target as u16),
@@ -350,11 +353,7 @@ impl App {
                 };
                 writer.save(&self.main.score, mode, amount, self.main.options);
             }
-            if self.racing() {
-                self.finish_race();
-            } else {
-                self.page = Page::Transition { started: now, now };
-            }
+            self.page = Page::Transition { started: now, now };
         }
     }
 
@@ -824,6 +823,9 @@ impl App {
                     self.connect(Request::Join(code.into()));
                 }
             }
+            (Some(Action::Continue), Some(Modal::Renamed(request, name))) => {
+                self.connect_as(request.clone(), name.clone());
+            }
             (Some(Action::Retry), Some(Modal::Failed(failure))) => match failure.retry.clone() {
                 Some(Request::Join(code)) => {
                     self.multiplayer.show(Some(Modal::Join(code)));
@@ -951,7 +953,7 @@ impl App {
         } else if self.page == Page::MultiplayerScore {
             crate::ui::multiplayer_score::view(
                 &self.multiplayer.results,
-                self.user_name(),
+                self.shown_name(),
                 &self.picture.avatar,
                 self.host_can_play(),
             )
@@ -975,14 +977,20 @@ impl App {
                 let scale = crate::ui::chrome::header_scale(size, self.settings.line_height());
                 let updater = in_lobby.then(|| {
                     let update = self.match_update(Instant::now());
-                    crate::ui::match_updater::view(update, self.user_name(), on_scores, size, scale)
+                    crate::ui::match_updater::view(
+                        update,
+                        self.shown_name(),
+                        on_scores,
+                        size,
+                        scale,
+                    )
                 });
                 stack![
                     Space::new().width(iced::Fill).height(iced::Fill),
                     updater,
                     crate::ui::chrome::brand(scale),
                     crate::ui::chrome::scaled_user_name(
-                        self.user_name(),
+                        self.shown_name(),
                         in_lobby,
                         enabled && !matches!(self.page, Page::Transition { .. }),
                         (30. - 5. * opacity) * scale,
@@ -2099,6 +2107,105 @@ mod tests {
     }
 
     #[test]
+    fn races_end_after_a_minute_and_are_never_saved() {
+        use typerr::storage::{HistoryFilter, ScoreStore};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scores.db");
+        let mut app = app("ab cd");
+        app.score_writer = Some(ScoreWriter::start(path.clone()).unwrap());
+        let server = FakeServer::connect(&mut app);
+        for (mode, amount, keys, wpm) in [
+            (TestMode::Words, 100, 10, 2),
+            (TestMode::Words, 10, 0, 0),
+            (TestMode::Time, 120, 10, 2),
+        ] {
+            let received = Instant::now();
+            let start = received + Duration::from_secs(4);
+            let end = start + Duration::from_secs(60);
+            server.race(mode, amount, &["ab"; 120].join(" "), received);
+            app.update_at(redraw(received), received);
+            if mode == TestMode::Time {
+                assert_eq!(app.main.monitor(), "60s");
+            }
+            for c in "ab ab ab ab".chars().take(keys) {
+                app.update_at(typed(&c.to_string()), start + Duration::from_secs(1));
+            }
+            let almost = end - Duration::from_millis(1);
+            app.update_at(redraw(almost), almost);
+            assert!(app.racing());
+            // Input after the limit does not count.
+            app.update_at(typed("x"), end + Duration::from_secs(2));
+            assert_eq!(app.page, Page::MultiplayerScore);
+            assert_eq!(app.main.score.elapsed, Duration::from_secs(60));
+            let accuracy = if keys > 0 { 100 } else { 0 };
+            assert_eq!(
+                server.commands.try_iter().last(),
+                Some(ClientMessage::Finish { wpm, accuracy })
+            );
+        }
+        // Finishing the text early is not saved either.
+        let received = Instant::now();
+        server.race(TestMode::Words, 10, &["ab"; 12].join(" "), received);
+        app.update_at(redraw(received), received);
+        for c in ["ab"; 10].join(" ").chars() {
+            app.update_at(typed(&c.to_string()), received + Duration::from_secs(9));
+        }
+        assert_eq!(app.page, Page::MultiplayerScore);
+        app.update(Message::Multiplayer(crate::ui::multiplayer::Event::Leave));
+        drop(app); // Drain the real queue before reading.
+        let store = ScoreStore::open(&path).unwrap();
+        assert!(store.history(HistoryFilter::default()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn unsupported_name_characters_are_dropped_for_the_lobby_only_after_a_warning() {
+        use crate::ui::multiplayer::{Event as Action, Modal};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let name = "👩\u{200d}💻 Dev";
+        let source = serde_json::json!({ "name": name }).to_string();
+        std::fs::write(&path, &source).unwrap();
+        let mut app = app("ab cd");
+        app.profile = Some(crate::settings::Profile::at(path.clone(), None));
+        let press = |named| key(Key::Named(named), None, Modifiers::empty());
+
+        let warning = |request| Some(Modal::Renamed(request, "👩💻 Dev".into()));
+        app.update(Message::Multiplayer(Action::Open));
+        app.update(Message::Multiplayer(Action::Join));
+        app.update(Message::LobbyCode("123456".into()));
+        app.update(press(Named::Enter));
+        let join = multiplayer::Request::Join("123456".into());
+        assert_eq!(app.multiplayer.modal, warning(join));
+        app.update(press(Named::Escape));
+        assert!(
+            app.multiplayer.modal.is_none(),
+            "declining does not connect"
+        );
+
+        app.update(Message::Multiplayer(Action::Open));
+        app.update(Message::Multiplayer(Action::Create));
+        assert_eq!(app.multiplayer.modal, warning(multiplayer::Request::Create));
+        app.update(press(Named::Tab));
+        assert_eq!(app.multiplayer.focused(), Some(Action::Continue));
+        app.update(press(Named::Enter));
+        // It went on to connect, which needs a server.
+        assert!(matches!(app.multiplayer.modal, Some(Modal::Failed(_))));
+
+        let server = FakeServer::connect(&mut app);
+        server.lobby(&mut app, 2, 2, false);
+        assert_eq!(app.shown_name(), "player-2");
+        app.update(Message::Multiplayer(Action::Leave));
+        assert_eq!(app.shown_name(), name);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+
+        // An ordinary name connects without a question.
+        app.profile.as_mut().unwrap().name = Some("Zoë 李".into());
+        app.update(Message::Multiplayer(Action::Open));
+        app.update(Message::Multiplayer(Action::Create));
+        assert!(matches!(app.multiplayer.modal, Some(Modal::Failed(_))));
+    }
+
+    #[test]
     fn leaving_or_losing_a_race_restores_the_solo_test() {
         use crate::ui::multiplayer::Modal;
         let text = ["ab"; 12].join(" ");
@@ -2130,7 +2237,7 @@ mod tests {
             assert!(app.main.started.is_none() && app.main.deadline.is_none());
             assert_eq!(app.multiplayer.modal.is_some(), lost);
         }
-        // An amount this version does not know never reaches the score history.
+        // A course this version does not know cannot be raced.
         let mut app = app("ab cd");
         let server = FakeServer::connect(&mut app);
         server.race(TestMode::Words, 11, &text, Instant::now());

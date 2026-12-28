@@ -1,6 +1,7 @@
 //! Multiplayer modals from FigCraft: create-or-join (501), join (808),
 //! connecting (1098), failed (1483) and the host's lobby (655), plus the host's
-//! buttons on the race page (1294, 1297).
+//! buttons on the race page (1294, 1297). The name warning has no design; it
+//! follows the failed modal.
 //! `app/online.rs` supplies the lobby data.
 use super::{chrome::fitted_size, theme};
 use crate::app::Message;
@@ -34,6 +35,8 @@ pub enum Event {
     /// Keyboard focus only: the lobby code field.
     EditCode,
     CopyCode,
+    /// Accepts the name that multiplayer can show.
+    Continue,
     /// Returns from a failure to the step that led to it.
     Retry,
     /// Closes the lobby modal and gathers everyone on the race page.
@@ -75,6 +78,8 @@ pub enum Modal {
     Choice,
     /// The lobby code typed so far.
     Join(String),
+    /// Warns that the player's name loses some characters, and holds what is left.
+    Renamed(Request, String),
     Connecting(Request),
     Failed(Failure),
     /// Only the host sees this; guests go straight to the race page.
@@ -87,6 +92,7 @@ impl Modal {
         match self {
             Self::Choice => &[Event::Create, Event::Join, Event::Close],
             Self::Join(_) => &[Event::EditCode, Event::Join, Event::Close],
+            Self::Renamed(..) => &[Event::Continue, Event::Close],
             Self::Failed(Failure { retry: Some(_), .. }) => &[Event::Retry, Event::Close],
             Self::Connecting(_) | Self::Failed(_) => &[Event::Close],
             Self::Lobby(_) => &[Event::Start, Event::Close, Event::CopyCode],
@@ -162,6 +168,7 @@ pub fn view<'a>(modal: &'a Modal, state: &'a State) -> Element<'a, Message> {
         let (size, contents) = match modal {
             Modal::Choice => (CHOICE_SIZE, choice(state.focused(), scale)),
             Modal::Join(code) => (JOIN_SIZE, join(code, state.focused(), scale)),
+            Modal::Renamed(_, name) => (CONNECTION_SIZE, renamed(name, state.focused(), scale)),
             Modal::Connecting(request) => {
                 (CONNECTION_SIZE, connecting(request, state.focused(), scale))
             }
@@ -342,16 +349,54 @@ fn connecting(request: &Request, focused: Option<Event>, scale: f32) -> Element<
     .into()
 }
 
-fn failed(failure: &Failure, focused: Option<Event>, scale: f32) -> Element<'_, Message> {
-    const BUTTON: Shape = [120., 45., 20., 16.];
-    let artwork = svg(svg::Handle::from_memory(include_bytes!(
+fn warning_icon(color: Color, scale: f32) -> Element<'static, Message> {
+    svg(svg::Handle::from_memory(include_bytes!(
         "../../assets/icons/failed.svg"
     )))
     .width(40. * scale)
     .height(40. * scale)
-    .style(|_, _| svg::Style {
-        color: Some(theme::palette().incorrect),
-    });
+    .style(move |_, _| svg::Style { color: Some(color) })
+    .into()
+}
+
+fn renamed(name: &str, focused: Option<Event>, scale: f32) -> Element<'_, Message> {
+    const BUTTON: Shape = [120., 45., 20., 16.];
+    let palette = theme::palette();
+    let buttons = row![
+        action(
+            "Continue",
+            Event::Continue,
+            focused,
+            palette.sky,
+            BUTTON,
+            scale
+        ),
+        action(
+            "Cancel",
+            Event::Close,
+            focused,
+            palette.control_background,
+            BUTTON,
+            scale
+        ),
+    ];
+    stack![
+        centered(warning_icon(palette.yellow, scale), 18., scale),
+        message(
+            "Some characters in your name can't be used",
+            format!("You will be \"{name}\" in this lobby. Your saved name stays the same."),
+            62.,
+            scale
+        ),
+        centered(buttons.spacing(20. * scale), 133., scale),
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+fn failed(failure: &Failure, focused: Option<Event>, scale: f32) -> Element<'_, Message> {
+    const BUTTON: Shape = [120., 45., 20., 16.];
     let retry = failure.retry.as_ref().map(|_| {
         action(
             "Try again",
@@ -371,7 +416,7 @@ fn failed(failure: &Failure, focused: Option<Event>, scale: f32) -> Element<'_, 
         scale,
     );
     stack![
-        centered(artwork, 18., scale),
+        centered(warning_icon(theme::palette().incorrect, scale), 18., scale),
         message(failure.title, failure.reason.clone(), 62., scale),
         centered(row![retry, close].spacing(20. * scale), 133., scale),
     ]

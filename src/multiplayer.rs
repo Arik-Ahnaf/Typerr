@@ -13,6 +13,7 @@ use tungstenite::{
     Error, HandshakeError, Message, WebSocket, client::IntoClientRequest, http,
     protocol::WebSocketConfig, stream::MaybeTlsStream,
 };
+use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 /// The deployed server. Released apps keep using this address, so it must stay up.
 const SERVER: &str = "wss://typerr-multiplayer.onlyforworldwideaccess.workers.dev";
@@ -27,6 +28,10 @@ const PING_INTERVAL: Duration = Duration::from_secs(15);
 const SILENCE_LIMIT: Duration = Duration::from_secs(40);
 const MAX_MESSAGE: usize = 64 * 1024;
 
+/// Every race ends this long after it starts, whatever its course.
+/// The server has the same limit.
+pub const RACE_SECONDS: u16 = 60;
+
 /// The server's close code for a lobby its host ended.
 const DISBANDED_CODE: u16 = 4001;
 
@@ -39,6 +44,19 @@ pub fn server() -> String {
         .ok()
         .filter(|server| !server.is_empty())
         .unwrap_or_else(|| SERVER.into())
+}
+
+/// The name to race under. The server refuses control, invisible and unassigned
+/// characters (Unicode category C), such as the joiners inside some emoji.
+pub fn online_name(name: &str) -> String {
+    let allowed: String = name
+        .chars()
+        .filter(|c| c.general_category_group() != GeneralCategoryGroup::Other)
+        .collect();
+    match allowed.trim() {
+        "" => "Player".into(),
+        allowed => allowed.into(),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,9 +115,11 @@ pub enum ClientMessage {
         course: Course,
         text: String,
     },
+    /// Speed and accuracy stand in for a finish that never arrives.
     Progress {
         position: usize,
         wpm: u32,
+        accuracy: u32,
     },
     Finish {
         wpm: u32,
@@ -342,6 +362,19 @@ mod tests {
     }
 
     #[test]
+    fn online_names_lose_only_what_the_server_refuses() {
+        for (name, online) in [
+            ("Zoë 李 👩", "Zoë 李 👩"),
+            ("র\u{200d}্যাম", "র্যাম"),
+            ("👩\u{200d}💻 Dev", "👩💻 Dev"),
+            ("\u{202e}Ann\u{ad} \u{feff}", "Ann"),
+            ("\u{200b}\u{200d}", "Player"),
+        ] {
+            assert_eq!(online_name(name), online);
+        }
+    }
+
+    #[test]
     fn messages_match_the_server_protocol() {
         let json = |message: &ClientMessage| serde_json::to_value(message).unwrap();
         assert_eq!(
@@ -446,11 +479,12 @@ mod tests {
             .send(ClientMessage::Progress {
                 position: 4,
                 wpm: 60,
+                accuracy: 98,
             })
             .unwrap();
         assert_eq!(
             server.read().unwrap().to_text().unwrap(),
-            r#"{"type":"progress","position":4,"wpm":60}"#
+            r#"{"type":"progress","position":4,"wpm":60,"accuracy":98}"#
         );
         drop(connection);
         assert!(server.read().unwrap().is_close());

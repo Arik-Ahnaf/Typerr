@@ -5,7 +5,7 @@ import {
   DISBANDED,
   MIN_RACERS,
   parse,
-  raceLimitMs,
+  raceMs,
   type ClientMessage,
   type Player,
   type Result,
@@ -17,13 +17,18 @@ interface Connection {
   id: number;
   name?: string;
   averageWpm?: number | null;
+  /** The last progress report, and when it came. It may be from an earlier race. */
+  latest?: { at: number; wpm: number; accuracy: number };
 }
+
+/** Time for the last results to arrive once a race is over. */
+const GRACE_MS = 5_000;
 
 /** Everything else the room must remember while it hibernates. */
 interface RoomState {
   code: string;
   nextId: number;
-  race?: { startsAt: number; racers: number[]; results: Result[] };
+  race?: { startsAt: number; endsAt: number; racers: number[]; results: Result[] };
 }
 
 /**
@@ -73,10 +78,25 @@ export class Room extends DurableObject<Env> {
     await this.leave(socket);
   }
 
-  /** The race ran out of time; whoever is still typing is left out of the results. */
+  /** The race is over, but some apps never said so. Their last report has to do. */
   override async alarm() {
     const room = this.load();
-    if (room?.race) await this.endRace(room);
+    if (!room?.race) return;
+    const { startsAt, endsAt, racers, results } = room.race;
+    for (const { id, name, latest } of this.sockets().map(connection)) {
+      if (name === undefined || !racers.includes(id)) continue;
+      if (results.some((result) => result.id === id)) continue;
+      if (!latest || latest.at <= startsAt) {
+        results.push({ id, name, wpm: 0, accuracy: 0 });
+        continue;
+      }
+      // The time since that report counts too, as it does in the app.
+      const typed = Math.min(latest.at, endsAt) - startsAt;
+      const wpm = Math.round((latest.wpm * typed) / (endsAt - startsAt));
+      results.push({ id, name, wpm, accuracy: latest.accuracy });
+    }
+    rank(results);
+    await this.endRace(room);
   }
 
   private async handle(socket: WebSocket, room: RoomState, message: ClientMessage) {
@@ -94,9 +114,11 @@ export class Room extends DurableObject<Env> {
       const players = this.players();
       if (room.race || players[0]?.id !== id || players.length < MIN_RACERS) return;
       const racers = players.map((player) => player.id);
-      room.race = { startsAt: Date.now() + COUNTDOWN_MS, racers, results: [] };
+      const startsAt = Date.now() + COUNTDOWN_MS;
+      const endsAt = startsAt + raceMs(message.course);
+      room.race = { startsAt, endsAt, racers, results: [] };
       this.save(room);
-      await this.ctx.storage.setAlarm(Date.now() + raceLimitMs(message.course));
+      await this.ctx.storage.setAlarm(endsAt + GRACE_MS);
       const { course, text } = message;
       this.broadcast({ type: "race", course, text, startsInMs: COUNTDOWN_MS, racers });
       return;
@@ -113,14 +135,15 @@ export class Room extends DurableObject<Env> {
     if (!race || name === undefined || !race.racers.includes(id)) return;
     if (race.results.some((result) => result.id === id)) return;
     if (message.type === "progress") {
-      const { position, wpm } = message;
+      const { position, wpm, accuracy } = message;
+      const latest = { at: Date.now(), wpm, accuracy };
+      socket.serializeAttachment({ ...connection(socket), latest } satisfies Connection);
       this.broadcast({ type: "progress", id, position, wpm }, socket);
       return;
     }
     if (Date.now() < race.startsAt) return;
     race.results.push({ id, name, wpm: message.wpm, accuracy: message.accuracy });
-    // Equal speed and accuracy keep the order in which players finished.
-    race.results.sort((a, b) => b.wpm - a.wpm || b.accuracy - a.accuracy);
+    rank(race.results);
     this.save(room);
     if (this.everyoneFinished(room)) return this.endRace(room);
     this.broadcast({ type: "results", final: false, results: race.results });
@@ -201,6 +224,11 @@ export class Room extends DurableObject<Env> {
 
 function connection(socket: WebSocket): Connection {
   return socket.deserializeAttachment() as Connection;
+}
+
+/** Equal speed and accuracy keep the order in which players finished. */
+function rank(results: Result[]) {
+  results.sort((a, b) => b.wpm - a.wpm || b.accuracy - a.accuracy);
 }
 
 function send(socket: WebSocket, message: ServerMessage) {

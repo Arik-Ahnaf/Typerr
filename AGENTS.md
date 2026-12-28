@@ -25,7 +25,7 @@ The foundation is complete (current version is in `Cargo.toml`, 2.3.0 at the tim
 | Images / dialogs | image (png, jpeg only), rfd native file dialog | =0.25.10, =0.17.2 |
 | Audio | rodio (`playback`, `hound` WAV decoding only; ALSA on Linux, WASAPI on Windows) | =0.23.0 |
 | Multiplayer | App: tungstenite (WebSocket over the updater's rustls), serde. Server: TypeScript on Cloudflare Workers with a SQLite-backed Durable Object, free plan | =0.30.0; see `server/package.json` |
-| Other | rand (word generation, seeded in tests), serde_json (settings, multiplayer messages; build-time theme validation) | =0.10.3, 1.0 |
+| Other | rand (word generation, seeded in tests), serde_json (settings, multiplayer messages; build-time theme validation), unicode-properties (multiplayer names) | =0.10.3, 1.0, =0.1.4 |
 | Testing | `cargo test` (unit tests in modules, integration tests in `tests/`) | |
 | Packaging | makepkg, cargo-xwin, NSIS | see [PACKAGING.md](PACKAGING.md) |
 
@@ -48,7 +48,7 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 | `src/update.rs`, `src/update/` | Updater worker; `release.rs` (GitHub API, HTTPS limits), `archive.rs` (validation/extraction), `install.rs` (portable replace, pacman, recovery) |
 | `src/multiplayer.rs` | Multiplayer messages and the background WebSocket worker (no iced) |
 | `src/profile_picture.rs` | Bounded image decode, EXIF orientation, crop geometry, atomic `avatar.png` save |
-| `src/ui/` | Native widgets: `typing_panel`, `caret`, `page_host` (synchronous input forwarding, redraw scheduling), `chrome` (header/footer), `score`, `dashboard/` (cards, `charts`, `plot`), `settings_page`, `name_prompt`, `picture_prompt`, `update_prompt`, `multiplayer` (create, join, joining, failed and lobby modals, host buttons), `match_updater` (header message on the race page), `multiplayer_score` (race results page), `blur`, `sizing` (window presets), `theme` |
+| `src/ui/` | Native widgets: `typing_panel`, `caret`, `page_host` (synchronous input forwarding, redraw scheduling), `chrome` (header/footer), `score`, `dashboard/` (cards, `charts`, `plot`), `settings_page`, `name_prompt`, `picture_prompt`, `update_prompt`, `multiplayer` (create, join, name warning, joining, failed and lobby modals, host buttons), `match_updater` (header message on the race page), `multiplayer_score` (race results page), `blur`, `sizing` (window presets), `theme` |
 | `server/` | Race server: `src/index.ts` (routes, lobby codes, rate limit), `src/room.ts` (one Durable Object per lobby), `src/protocol.ts` (messages and validation), `test/` |
 | `build.rs` | Validates `themes/*.json` and generates colour constants; Windows icon/version resource via `llvm-rc` |
 | `themes/` | Dracula, Gruvbox, VSCode palettes (shared schema; sources in `themes/README.md`) |
@@ -92,7 +92,9 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 - The deployed server is live for every released app. Deploy only when the user asks, and never rename or remove it.
 - Lobbies hold 2 to 10 players and exist while somebody is connected. The longest-connected player is the host, and only the host can start a race or disband the lobby. The host's app generates the text from its selected course when the race starts.
 - Guests go straight to the race page; the host reaches it with Start in the lobby modal and begins each race with Play. Typing, Tab and options do nothing there until the race runs. The Match-Updater shows the countdown and lobby news, with a name chip only when the message is about a player.
-- A race runs from the shared start (4 s countdown) rather than the first key, ignores Tab and option changes, and is left with Escape, the header's leave button, Dashboard or Settings. It is saved to local history like any completed test, and the host's course never replaces the player's saved one.
+- A race runs from the shared start (4 s countdown) rather than the first key, ignores Tab and option changes, and is left with Escape, the header's leave button, Dashboard or Settings. Races are never saved to local history, and the host's course never replaces the player's saved one.
+- Every race ends at most 60 seconds after its start (`RACE_SECONDS` in both `src/multiplayer.rs` and `server/src/protocol.ts`), whatever its course. The app then sends the player's result as it stands. The server waits 5 more seconds and fills in anyone missing from their last progress report.
+- The server refuses names with Unicode category C characters. The app warns the player and drops those characters for that lobby only; the saved name never changes.
 - Typing stays local; positions go out at most twice a second. Results are ranked by WPM, then accuracy, and are self-reported (no cheat protection).
 - The room must survive hibernation: keep its state in storage or socket attachments, never in fields.
 

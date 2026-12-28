@@ -75,16 +75,21 @@ impl Statistics {
         rate(self.correct, elapsed.as_secs_f64())
     }
 
+    /// Accuracy so far, in percent.
+    pub fn accuracy(&self) -> f64 {
+        if self.attempts == 0 {
+            0.
+        } else {
+            100. * (self.attempts - self.mistakes) as f64 / self.attempts as f64
+        }
+    }
+
     pub fn finish(&self, elapsed: Duration) -> Score {
         let seconds = elapsed.as_secs_f64();
         let mut score = Score {
             wpm: rate(self.correct, seconds),
             raw: rate(self.retained, seconds),
-            accuracy: if self.attempts == 0 {
-                0.
-            } else {
-                100. * (self.attempts - self.mistakes) as f64 / self.attempts as f64
-            },
+            accuracy: self.accuracy(),
             elapsed,
             ..Score::default()
         };

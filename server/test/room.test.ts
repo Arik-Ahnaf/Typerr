@@ -1,5 +1,5 @@
 import { env, exports } from "cloudflare:workers";
-import { runDurableObjectAlarm } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { expect, it, vi } from "vitest";
 import type { ClientMessage, ServerMessage } from "../src/protocol";
 
@@ -59,7 +59,7 @@ class Client {
   }
 }
 
-const start: ClientMessage = {
+const start: Extract<ClientMessage, { type: "start" }> = {
   type: "start",
   course: { mode: "words", amount: 10, punctuation: false, numbers: false },
   text: Array(20).fill("word").join(" "),
@@ -75,9 +75,9 @@ async function lobby(...names: string[]) {
 }
 
 /** Moves only the clock, so the countdown is over without waiting for it. */
-async function afterCountdown(action: () => Promise<void>) {
+async function afterCountdown(action: () => Promise<void>, ms = 5_000) {
   const now = Date.now();
-  const clock = vi.spyOn(Date, "now").mockImplementation(() => now + 5_000);
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now + ms);
   try {
     await action();
   } finally {
@@ -111,12 +111,12 @@ it("runs a race, ranks it by speed, and returns to the lobby", async () => {
   host.send(start);
   for (const client of [host, bob, cat]) {
     expect(await client.next("race")).toMatchObject({
-      text: (start as { text: string }).text,
+      text: start.text,
       startsInMs: 4_000,
       racers: [1, 2, 3],
     });
   }
-  bob.send({ type: "progress", position: 12, wpm: 70 });
+  bob.send({ type: "progress", position: 12, wpm: 70, accuracy: 96 });
   expect(await host.next("progress")).toEqual({ type: "progress", id: 2, position: 12, wpm: 70 });
   expect(bob.has("progress")).toBe(false);
 
@@ -139,17 +139,30 @@ it("runs a race, ranks it by speed, and returns to the lobby", async () => {
   expect((await bob.next("race")).racers).toEqual([1, 2]);
 });
 
-it("ends an abandoned race at its time limit", async () => {
-  const { code, host, guests } = await lobby("Ann", "Bob");
-  host.send(start);
+it("ends a race after a minute with everyone's last known result", async () => {
+  const { code, host, guests } = await lobby("Ann", "Bob", "Cat");
+  const room = env.ROOMS.getByName(code);
+  host.send({ ...start, course: { ...start.course, amount: 100 }, text: Array(100).fill("a").join(" ") });
   await guests[0]!.next("race");
+  const limit = await runInDurableObject(room, (_, state) => state.storage.getAlarm());
+  expect(limit! - Date.now()).toBeGreaterThan(68_000);
+  expect(limit! - Date.now()).toBeLessThanOrEqual(69_000);
   await afterCountdown(async () => {
-    host.send({ type: "finish", wpm: 90, accuracy: 95 });
-    await host.next("results");
+    host.send({ type: "finish", wpm: 25, accuracy: 95 });
+    await guests[0]!.next("results");
   });
-  expect(await runDurableObjectAlarm(env.ROOMS.getByName(code))).toBe(true);
-  const { final, results } = await guests[0]!.next("results", ({ final }) => final);
-  expect([final, results.length]).toEqual([true, 1]);
+  // Bob stops halfway, so his speed over the whole race is half as high.
+  await afterCountdown(async () => {
+    guests[0]!.send({ type: "progress", position: 150, wpm: 60, accuracy: 97 });
+    await host.next("progress");
+  }, 34_000);
+  expect(await runDurableObjectAlarm(room)).toBe(true);
+  const { results } = await guests[1]!.next("results", ({ final }) => final);
+  expect(results.map(({ name }) => name)).toEqual(["Bob", "Ann", "Cat"]);
+  expect(results[0]!.wpm).toBeGreaterThanOrEqual(29);
+  expect(results[0]!.wpm).toBeLessThanOrEqual(30);
+  expect(results[0]!.accuracy).toBe(97);
+  expect(results[2]).toMatchObject({ wpm: 0, accuracy: 0 });
 });
 
 it("ignores a finish before the countdown ends", async () => {
@@ -157,7 +170,7 @@ it("ignores a finish before the countdown ends", async () => {
   host.send(start);
   await guests[0]!.next("race");
   host.send({ type: "finish", wpm: 500, accuracy: 100 });
-  host.send({ type: "progress", position: 0, wpm: 0 });
+  host.send({ type: "progress", position: 0, wpm: 0, accuracy: 0 });
   await guests[0]!.next("progress");
   expect(guests[0]!.has("results")).toBe(false);
 });
@@ -170,7 +183,7 @@ it("lets only the host start, and only with company", async () => {
   // Bob is now the host, but alone.
   expect((await guest.lobbyOf(1)).players[0]!.name).toBe("Bob");
   guest.send(start);
-  guest.send({ type: "progress", position: 1, wpm: 1 });
+  guest.send({ type: "progress", position: 1, wpm: 1, accuracy: 100 });
   await scheduler.wait(50);
   expect(guest.has("race")).toBe(false);
 });

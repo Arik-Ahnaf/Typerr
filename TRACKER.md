@@ -87,3 +87,9 @@
 - **Files:** none (deployment of server/)
 - **Verified:** `tests/multiplayer_server.rs` (race and disband) failed right after the deploy, when disband was still refused with 1008, then passed three times in a row against the deployed server from about a minute later.
 - **Limitations:** Still not checked between two separate machines or on Windows.
+
+## 2026-12-28 11:53 +06 — Race limit, unsaved races and lobby names
+- **What:** Multiplayer results are no longer saved to local history. Every race ends 60 seconds after its start at most, in both modes, and each app sends its player's result as it stands. Progress messages now carry accuracy, so the server can fill in a racer whose app never reports; its cut-off is 5 seconds after the race ends. Names with characters the server refuses (Unicode category C) now bring up a warning, and those characters are dropped for that lobby only. Before, such players only saw a lost connection.
+- **Files:** src/app/online.rs, src/app.rs, src/multiplayer.rs, src/statistics.rs, src/ui/multiplayer.rs, server/src/, tests/multiplayer_server.rs, packaging/README.md, packaging/windows/README.md
+- **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass, with new tests for the limit, the empty history and the name warning; 10 server tests pass. `tests/multiplayer_server.rs` passed against a local `wrangler dev` and the deployed server. Inspected headless renders of the warning at 700×400 and 1920×1080. No live window, two-machine, Wayland or Windows check.
+- **Limitations:** The deployed server still has the old, longer cut-off and leaves out racers whose app never reports, until it is redeployed. The new server disconnects development builds from before this change when they report progress; no release has multiplayer yet. The warning modal has no design and follows the failed modal.

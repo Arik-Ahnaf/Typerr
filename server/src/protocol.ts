@@ -3,6 +3,8 @@
 export const CAPACITY = 10;
 export const MIN_RACERS = 2;
 export const COUNTDOWN_MS = 4_000;
+/** Every race ends this long after it starts, whatever its course. The app has the same limit. */
+export const RACE_SECONDS = 60;
 /** WebSocket close code that tells players the host ended the lobby. */
 export const DISBANDED = 4001;
 /** Longest message a client may send. The race text is about 3 KB. */
@@ -20,7 +22,8 @@ export interface Course {
 export type ClientMessage =
   | { type: "hello"; name: string; averageWpm: number | null }
   | { type: "start"; course: Course; text: string }
-  | { type: "progress"; position: number; wpm: number }
+  /** Speed and accuracy stand in for a finish that never arrives. */
+  | { type: "progress"; position: number; wpm: number; accuracy: number }
   | { type: "finish"; wpm: number; accuracy: number }
   /** The host ends the lobby for everyone. */
   | { type: "disband" };
@@ -91,9 +94,10 @@ export function parse(data: string | ArrayBuffer): ClientMessage | null {
       return { type: "start", course, text };
     }
     case "progress": {
-      const { position, wpm } = value;
+      const { position, wpm, accuracy } = value;
       if (!integer(position, MAX_MESSAGE) || !integer(wpm, 999)) return null;
-      return { type: "progress", position, wpm };
+      if (!integer(accuracy, 100)) return null;
+      return { type: "progress", position, wpm, accuracy };
     }
     case "finish": {
       const { wpm, accuracy } = value;
@@ -107,8 +111,7 @@ export function parse(data: string | ArrayBuffer): ClientMessage | null {
   }
 }
 
-/** Slow typists get a cut-off, so one idle player cannot hold the race open. */
-export function raceLimitMs({ mode, amount }: Course): number {
-  const seconds = mode === "time" ? amount : amount * 6; // Ten words per minute.
-  return COUNTDOWN_MS + (seconds + 15) * 1_000;
+/** How long a race may run. The apps end it themselves and send how far they got. */
+export function raceMs({ mode, amount }: Course): number {
+  return (mode === "time" ? Math.min(amount, RACE_SECONDS) : RACE_SECONDS) * 1_000;
 }

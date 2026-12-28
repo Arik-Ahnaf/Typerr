@@ -61,6 +61,7 @@ fn two_players_race_and_a_wrong_code_is_refused() {
         .send(ClientMessage::Progress {
             position: 5,
             wpm: 70,
+            accuracy: 96,
         })
         .unwrap();
     next(&host, |message| {
