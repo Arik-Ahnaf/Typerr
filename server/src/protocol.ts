@@ -10,7 +10,8 @@ export const DISBANDED = 4001;
 /** Longest message a client may send. The race text is about 3 KB. */
 export const MAX_MESSAGE = 20_000;
 
-const AMOUNTS = { words: [10, 25, 50, 100], time: [15, 30, 60, 120] };
+/** Shortest and longest course. Apps offer up to 60 seconds, but 2.4.0 may still ask for 120. */
+const LIMITS = { words: [10, 500], time: [1, 120] } as const;
 
 export interface Course {
   mode: "words" | "time";
@@ -20,7 +21,10 @@ export interface Course {
 }
 
 export type ClientMessage =
-  | { type: "hello"; name: string; averageWpm: number | null }
+  /** `course` is what this player's races use while they are the host. 2.4.0 leaves it out. */
+  | { type: "hello"; name: string; averageWpm: number | null; course?: Course }
+  /** Replaces the course from `hello`. */
+  | { type: "settings"; course: Course }
   | { type: "start"; course: Course; text: string }
   /** Speed and accuracy stand in for a finish that never arrives. */
   | { type: "progress"; position: number; wpm: number; accuracy: number }
@@ -50,6 +54,8 @@ export type ServerMessage =
       capacity: number;
       racing: boolean;
       players: Player[];
+      /** The host's race settings, left out while the host's app does not send them. */
+      course?: Course;
     }
   | { type: "race"; course: Course; text: string; startsInMs: number; racers: number[] }
   | { type: "progress"; id: number; position: number; wpm: number }
@@ -62,7 +68,8 @@ const integer = (value: unknown, max: number): value is number =>
 function parseCourse(value: any): Course | null {
   const { mode, amount, punctuation, numbers }: Partial<Course> = value ?? {};
   if (mode !== "words" && mode !== "time") return null;
-  if (amount === undefined || !AMOUNTS[mode].includes(amount)) return null;
+  const [min, max] = LIMITS[mode];
+  if (!integer(amount, max) || amount < min) return null;
   if (typeof punctuation !== "boolean" || typeof numbers !== "boolean") return null;
   return { mode, amount, punctuation, numbers };
 }
@@ -82,7 +89,13 @@ export function parse(data: string | ArrayBuffer): ClientMessage | null {
       if (typeof name !== "string" || name.trim() === "" || /\p{C}/u.test(name)) return null;
       if ([...name].length > 16) return null;
       if (averageWpm !== null && !integer(averageWpm, 999)) return null;
-      return { type: "hello", name, averageWpm };
+      if (value.course === undefined) return { type: "hello", name, averageWpm };
+      const course = parseCourse(value.course);
+      return course && { type: "hello", name, averageWpm, course };
+    }
+    case "settings": {
+      const course = parseCourse(value.course);
+      return course && { type: "settings", course };
     }
     case "start": {
       const { text } = value;

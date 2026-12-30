@@ -159,6 +159,7 @@ pub enum Message {
     Settings(crate::ui::settings_page::Event),
     Multiplayer(crate::ui::multiplayer::Event),
     LobbyCode(String),
+    RaceAmount(String),
     ChoosePicture,
     ZoomPicture(f32),
     PanPicture(iced::Vector),
@@ -761,7 +762,7 @@ impl App {
 
     /// The open modal owns all input except window focus changes.
     fn handle_multiplayer(&mut self, message: Message) {
-        use crate::ui::multiplayer::{CODE_INPUT, Event as Action, Modal};
+        use crate::ui::multiplayer::{AMOUNT_INPUT, CODE_INPUT, Event as Action, Modal};
         use iced::widget::operation::focus;
         use keyboard::{Key, key::Named};
         use typerr::multiplayer::Request;
@@ -769,6 +770,10 @@ impl App {
             Message::Multiplayer(action) => Some(action),
             Message::LobbyCode(value) => {
                 self.multiplayer.edit_code(&value);
+                None
+            }
+            Message::RaceAmount(value) => {
+                self.edit_race_amount(&value);
                 None
             }
             Message::Native(Event::Window(window::Event::Focused)) => {
@@ -793,13 +798,17 @@ impl App {
                     Named::Escape => Some(Action::Close),
                     Named::Tab => {
                         self.multiplayer.move_focus(modifiers.shift());
-                        // Focusing an absent id releases the code field.
-                        let field = self.multiplayer.focused() == Some(Action::EditCode);
-                        self.settings_task = focus(if field { CODE_INPUT } else { "no-field" });
+                        self.settings_task = focus(match self.multiplayer.focused() {
+                            Some(Action::EditCode) => CODE_INPUT,
+                            Some(Action::EditAmount) => AMOUNT_INPUT,
+                            // Focusing an absent id releases the text field.
+                            _ => "no-field",
+                        });
                         None
                     }
                     Named::Enter => match self.multiplayer.focused() {
                         Some(Action::EditCode) => Some(Action::Join),
+                        Some(Action::EditAmount) => Some(Action::Start),
                         focused => focused,
                     },
                     Named::Space => self.multiplayer.focused(),
@@ -837,9 +846,8 @@ impl App {
             (Some(Action::CopyCode), Some(Modal::Lobby(lobby))) => {
                 self.settings_task = iced::clipboard::write(lobby.code.clone());
             }
-            (Some(Action::Start), Some(Modal::Lobby(lobby))) if lobby.can_start => {
-                self.multiplayer.show(None);
-            }
+            (Some(Action::RaceType(mode)), Some(Modal::Lobby(_))) => self.select_race_type(mode),
+            (Some(Action::Start), Some(Modal::Lobby(_))) => self.confirm_settings(),
             _ => {}
         }
     }
@@ -864,7 +872,8 @@ impl App {
                 &self.main.session,
                 self.main.revision,
                 self.main.generation,
-                self.main.monitor(),
+                self.waiting_monitor()
+                    .unwrap_or_else(|| self.main.monitor()),
                 self.settings,
             )
             .preset(preset)
@@ -1068,7 +1077,7 @@ impl App {
         .text_input(self.needs_name())
         .modal_input(matches!(
             self.multiplayer.modal,
-            Some(crate::ui::multiplayer::Modal::Join(_))
+            Some(crate::ui::multiplayer::Modal::Join(_) | crate::ui::multiplayer::Modal::Lobby(_))
         ))
         .settings_input(
             self.page == Page::Settings
@@ -1595,7 +1604,7 @@ mod tests {
                 .show(Some(crate::ui::multiplayer::Modal::Connecting(
                     request.clone(),
                 )));
-            app.online = Some(online::Online::new(connection, request));
+            app.online = Some(online::Online::new(connection, request, app.main.course()));
             Self { events, commands }
         }
 
@@ -1620,6 +1629,12 @@ mod tests {
                 capacity: 10,
                 racing,
                 players,
+                course: Some(multiplayer::Course {
+                    mode: TestMode::Time,
+                    amount: 45,
+                    punctuation: false,
+                    numbers: false,
+                }),
             };
             self.send(ServerMessage::Lobby(lobby), Instant::now());
             app.update(Message::DismissAmountPicker);
@@ -1794,10 +1809,8 @@ mod tests {
         assert_eq!(app.main.session.position(), 0);
     }
 
-    /// Clicks and types through the real page host and text field.
-    #[test]
-    fn join_code_field_receives_typed_keys_through_the_page_host() {
-        use crate::ui::multiplayer::Modal;
+    /// Sends events through the real page host at 700 x 400 and applies the messages.
+    fn drive(app: &mut App, cursor: iced::Point, events: &[Message]) {
         use iced::advanced::{
             Layout, Shell, clipboard, layout, mouse, renderer::Headless, widget::Tree,
         };
@@ -1807,8 +1820,6 @@ mod tests {
             Some("tiny-skia"),
         ))
         .unwrap();
-        let mut app = app("ab cd");
-        app.multiplayer.show(Some(Modal::Join(String::new())));
         let size = iced::Size::new(700., 400.);
         let mut view = app.view();
         let mut tree = Tree::new(&view);
@@ -1818,24 +1829,20 @@ mod tests {
             &layout::Limits::new(iced::Size::ZERO, size),
         );
         let mut messages = Vec::new();
-        let native = |message| match message {
-            Message::Native(event) => event,
+        let click = [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ];
+        let events = events.iter().map(|message| match message {
+            Message::Native(event) => event.clone(),
             _ => unreachable!(),
-        };
-        for event in [
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-            native(key(
-                Key::Character("7".into()),
-                Some("7"),
-                Modifiers::empty(),
-            )),
-            native(key(Key::Named(Named::Escape), None, Modifiers::empty())),
-        ] {
+        });
+        for event in click.map(Event::Mouse).into_iter().chain(events) {
             view.as_widget_mut().update(
                 &mut tree,
                 &event,
                 Layout::new(&node),
-                mouse::Cursor::Available(iced::Point::new(300., 186.)),
+                mouse::Cursor::Available(cursor),
                 &renderer,
                 &mut clipboard::Null,
                 &mut Shell::new(&mut messages),
@@ -1843,18 +1850,36 @@ mod tests {
             );
         }
         drop(view);
-        assert!(
-            messages
-                .iter()
-                .any(|m| matches!(m, Message::LobbyCode(code) if code == "7"))
-        );
-        let escape = messages.pop().unwrap();
         for message in messages {
             app.update(message);
         }
+    }
+
+    #[test]
+    fn modal_text_fields_receive_typed_keys_through_the_page_host() {
+        use crate::ui::multiplayer::Modal;
+        let escape = key(Key::Named(Named::Escape), None, Modifiers::empty());
+        let mut app = app("ab cd");
+        app.multiplayer.show(Some(Modal::Join(String::new())));
+        let field = iced::Point::new(300., 186.);
+        drive(&mut app, field, &[typed("7")]);
         assert_eq!(app.multiplayer.modal, Some(Modal::Join("7".into())));
-        app.update(escape);
+        drive(&mut app, field, &[escape]);
         assert!(app.multiplayer.modal.is_none());
+
+        // The lobby's race type and amount, for the host and then for a guest.
+        for (you, expected) in [(1, (TestMode::Words, "507")), (2, (TestMode::Time, "45"))] {
+            let server = FakeServer::connect(&mut app);
+            app.main.mode = Mode::Time;
+            server.lobby(&mut app, you, 2, false);
+            drive(&mut app, iced::Point::new(317., 275.), &[]);
+            drive(&mut app, iced::Point::new(495., 275.), &[typed("7")]);
+            let Some(Modal::Lobby(lobby)) = &app.multiplayer.modal else {
+                panic!("expected the lobby");
+            };
+            let settings = lobby.settings.as_ref().unwrap();
+            assert_eq!((settings.mode, settings.amount.as_str()), expected);
+        }
         assert_eq!(app.main.session.position(), 0);
     }
 
@@ -1876,6 +1901,14 @@ mod tests {
             };
             assert_eq!(lobby.players.len(), count as usize);
             assert_eq!(lobby.hosting, you == 1);
+            assert_eq!(
+                lobby.settings.as_ref().map(|s| (s.mode, s.valid_amount())),
+                Some(if you == 1 {
+                    (TestMode::Words, Some(25))
+                } else {
+                    (TestMode::Time, Some(45))
+                })
+            );
             // Start takes the host to the race page, where Play begins.
             app.update(Message::Multiplayer(Action::Start));
             assert_eq!(app.on_race_page(), you == 1 && count > 1);
@@ -1925,13 +1958,102 @@ mod tests {
         server.lobby(&mut app, 1, 2, false);
         assert_eq!(app.multiplayer.focused(), None);
         app.update(press(Named::Tab));
-        assert_eq!(app.multiplayer.focused(), Some(Action::Start));
+        assert_eq!(
+            app.multiplayer.focused(),
+            Some(Action::RaceType(TestMode::Time))
+        );
 
         let mut app = self::app("ab cd");
         let server = FakeServer::connect(&mut app);
         server.lobby(&mut app, 2, 2, false);
         app.update(press(Named::Escape));
         assert!(app.online.is_none() && app.multiplayer.modal.is_none());
+    }
+
+    #[test]
+    fn hosts_set_up_a_valid_race_that_guests_can_only_read() {
+        use crate::ui::multiplayer::{Event as Action, Modal};
+        let press = |named| key(Key::Named(named), None, Modifiers::empty());
+        let settings = |app: &App| match &app.multiplayer.modal {
+            Some(Modal::Lobby(lobby)) => {
+                let settings = lobby.settings.clone().unwrap();
+                (settings.mode, settings.amount, lobby.can_start())
+            }
+            _ => panic!("expected the lobby"),
+        };
+        let shared = |server: &FakeServer| -> Vec<_> {
+            let sent = server.commands.try_iter().map(|message| match message {
+                ClientMessage::Settings { course } => (course.mode, course.amount),
+                other => panic!("unexpected {other:?}"),
+            });
+            sent.collect()
+        };
+        let (time, words) = (TestMode::Time, TestMode::Words);
+
+        let mut app = app("ab cd");
+        app.main.mode = Mode::Time;
+        app.main.time_limit_seconds = 120;
+        let own = app.main.course();
+        let server = FakeServer::connect(&mut app);
+        server.lobby(&mut app, 1, 2, false);
+        assert_eq!(settings(&app), (time, "60".into(), true), "120 is too long");
+        app.update(Message::RaceAmount("4x5".into()));
+        assert_eq!(settings(&app), (time, "45".into(), true));
+        app.update(Message::Multiplayer(Action::RaceType(words)));
+        assert_eq!(settings(&app), (words, "50".into(), true));
+        assert_eq!(shared(&server), [(time, 45), (words, 50)]);
+
+        // Start leads back to an amount that no race can have.
+        for (mode, amounts) in [(words, ["", "9", "501"]), (time, ["", "0", "61"])] {
+            app.update(Message::Multiplayer(Action::RaceType(mode)));
+            shared(&server);
+            for amount in amounts {
+                app.update(Message::RaceAmount(amount.into()));
+                assert!(!settings(&app).2, "{mode:?} {amount}");
+                app.update(Message::Multiplayer(Action::Start));
+                assert_eq!(app.multiplayer.focused(), Some(Action::EditAmount));
+                assert!(!app.on_race_page());
+            }
+            assert_eq!(shared(&server), [], "guests keep the last valid settings");
+        }
+        app.update(Message::Multiplayer(Action::RaceType(words)));
+        assert_eq!(settings(&app), (words, "501".into(), false));
+        app.update(Message::RaceAmount("0500".into()));
+        server.lobby(&mut app, 1, 3, false);
+        assert_eq!(settings(&app), (words, "500".into(), true));
+        app.update(press(Named::Enter));
+        assert!(app.on_race_page());
+        assert_eq!(app.waiting_monitor().as_deref(), Some("0/500"));
+        shared(&server);
+        app.update(Message::Multiplayer(Action::Play));
+        let Ok(ClientMessage::Start { course, .. }) = server.commands.try_recv() else {
+            panic!("expected a start");
+        };
+        assert_eq!((course.mode, course.amount), (words, 500));
+        let now = Instant::now();
+        server.race(words, 500, &["ab"; 500].join(" "), now);
+        app.update_at(redraw(now), now);
+        assert!(app.racing());
+        assert_eq!(app.main.monitor(), "0/500");
+        app.leave_lobby();
+        assert_eq!(app.main.course(), own, "the saved course never changes");
+
+        // Guests see the host's settings, and nothing they do changes them.
+        let server = FakeServer::connect(&mut app);
+        server.lobby(&mut app, 2, 2, false);
+        for message in [
+            Message::RaceAmount("20".into()),
+            Message::Multiplayer(Action::RaceType(words)),
+            Message::Multiplayer(Action::Start),
+        ] {
+            app.update(message);
+            assert_eq!(settings(&app), (time, "45".into(), false));
+        }
+        assert_eq!(app.multiplayer.focused(), None);
+        assert_eq!(shared(&server), []);
+        server.race(time, 45, &["ab"; 12].join(" "), now);
+        app.update_at(redraw(now), now);
+        assert_eq!(app.main.monitor(), "45s");
     }
 
     #[test]
@@ -2285,7 +2407,7 @@ mod tests {
         // A course this version does not know cannot be raced.
         let mut app = app("ab cd");
         let server = FakeServer::connect(&mut app);
-        server.race(TestMode::Words, 11, &text, Instant::now());
+        server.race(TestMode::Words, 501, &text, Instant::now());
         app.update(Message::DismissAmountPicker);
         assert!(app.online.is_none());
         assert!(matches!(app.multiplayer.modal, Some(Modal::Failed(_))));
