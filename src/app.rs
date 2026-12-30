@@ -1782,9 +1782,9 @@ mod tests {
         let typed = Some(Modal::Join("123456".into()));
         assert_eq!(app.multiplayer.modal, typed, "the code can be corrected");
         assert_eq!(app.multiplayer.focused(), Some(Action::EditCode));
-        // A guest goes straight to the race page, and Cancel stops connecting.
+        // Joining opens the lobby, and Cancel stops connecting.
         FakeServer::connect(&mut app).lobby(&mut app, 2, 2, false);
-        assert!(app.multiplayer.modal.is_none() && app.on_race_page());
+        assert!(matches!(app.multiplayer.modal, Some(Modal::Lobby(_))));
         let _server = FakeServer::connect(&mut app);
         app.update(press(Named::Escape));
         assert!(app.multiplayer.modal.is_none() && app.online.is_none());
@@ -1871,11 +1871,14 @@ mod tests {
             app.main.word_target = 25;
             let server = FakeServer::connect(&mut app);
             server.lobby(&mut app, you, count, racing);
-            let hosting = matches!(app.multiplayer.modal, Some(Modal::Lobby(_)));
-            assert_eq!(hosting, you == 1, "only the host sees the lobby modal");
-            // Start gathers everyone on the race page, where Play begins.
+            let Some(Modal::Lobby(lobby)) = &app.multiplayer.modal else {
+                panic!("everyone sees the lobby modal");
+            };
+            assert_eq!(lobby.players.len(), count as usize);
+            assert_eq!(lobby.hosting, you == 1);
+            // Start takes the host to the race page, where Play begins.
             app.update(Message::Multiplayer(Action::Start));
-            assert_eq!(app.on_race_page(), count > 1);
+            assert_eq!(app.on_race_page(), you == 1 && count > 1);
             assert!(server.commands.try_recv().is_err());
             app.update(Message::Multiplayer(Action::Play));
             let sent = server.commands.try_recv();
@@ -1888,6 +1891,47 @@ mod tests {
                 assert_eq!(text.split(' ').count(), words::WORD_COUNT);
             }
         }
+    }
+
+    #[test]
+    fn guests_watch_the_lobby_until_the_race_starts() {
+        use crate::ui::multiplayer::{Event as Action, Modal};
+        let press = |named| key(Key::Named(named), None, Modifiers::empty());
+        let names = |app: &App| match &app.multiplayer.modal {
+            Some(Modal::Lobby(lobby)) => lobby.players.len(),
+            _ => 0,
+        };
+        let mut app = app("ab cd");
+        let server = FakeServer::connect(&mut app);
+        server.lobby(&mut app, 2, 2, false);
+        assert_eq!(names(&app), 2);
+        server.lobby(&mut app, 2, 3, false);
+        assert_eq!(names(&app), 3, "the list follows who joins");
+        // Copying the code is the only control.
+        for _ in 0..2 {
+            app.update(press(Named::Tab));
+            assert_eq!(app.multiplayer.focused(), Some(Action::CopyCode));
+        }
+        let now = Instant::now();
+        server.race(TestMode::Words, 10, &["ab"; 12].join(" "), now);
+        app.update_at(redraw(now), now);
+        assert!(app.multiplayer.modal.is_none() && app.racing() && app.on_race_page());
+
+        // The host leaves, so the next player gets the host's buttons.
+        let mut app = self::app("ab cd");
+        let server = FakeServer::connect(&mut app);
+        server.lobby(&mut app, 2, 2, false);
+        app.update(press(Named::Tab));
+        server.lobby(&mut app, 1, 2, false);
+        assert_eq!(app.multiplayer.focused(), None);
+        app.update(press(Named::Tab));
+        assert_eq!(app.multiplayer.focused(), Some(Action::Start));
+
+        let mut app = self::app("ab cd");
+        let server = FakeServer::connect(&mut app);
+        server.lobby(&mut app, 2, 2, false);
+        app.update(press(Named::Escape));
+        assert!(app.online.is_none() && app.multiplayer.modal.is_none());
     }
 
     #[test]
@@ -1996,6 +2040,7 @@ mod tests {
         let mut app = app("ab cd");
         let server = FakeServer::connect(&mut app);
         server.lobby(&mut app, 2, 2, false);
+        app.multiplayer.show(None);
         app.update(Message::Multiplayer(Action::Disband));
         assert!(app.on_race_page() && server.commands.try_recv().is_err());
         server.close(&mut app, multiplayer::DISBANDED);
@@ -2194,7 +2239,7 @@ mod tests {
         let server = FakeServer::connect(&mut app);
         server.lobby(&mut app, 2, 2, false);
         assert_eq!(app.shown_name(), "player-2");
-        app.update(Message::Multiplayer(Action::Leave));
+        app.update(Message::Multiplayer(Action::Close));
         assert_eq!(app.shown_name(), name);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
 

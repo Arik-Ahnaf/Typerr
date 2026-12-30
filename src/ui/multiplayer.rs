@@ -1,7 +1,7 @@
 //! Multiplayer modals from FigCraft: create-or-join (501), join (808),
-//! connecting (1098), failed (1483) and the host's lobby (655), plus the host's
-//! buttons on the race page (1294, 1297). The name warning has no design; it
-//! follows the failed modal.
+//! connecting (1098), failed (1483) and the lobby (655), plus the host's buttons
+//! on the race page (1294, 1297). The name warning has no design; it follows the
+//! failed modal. Guests see the host's lobby with a hint in place of its buttons.
 //! `app/online.rs` supplies the lobby data.
 use super::{chrome::fitted_size, theme};
 use crate::app::Message;
@@ -60,7 +60,9 @@ pub struct Lobby {
     pub code: String,
     pub capacity: usize,
     pub players: Vec<Player>,
-    /// Somebody else has joined.
+    /// The local player is the host; only they get Start and Cancel.
+    pub hosting: bool,
+    /// The local player is the host and somebody else has joined.
     pub can_start: bool,
 }
 
@@ -82,7 +84,7 @@ pub enum Modal {
     Renamed(Request, String),
     Connecting(Request),
     Failed(Failure),
-    /// Only the host sees this; guests go straight to the race page.
+    /// The host closes this with Start; for guests it stays until the race starts.
     Lobby(Lobby),
 }
 
@@ -95,6 +97,7 @@ impl Modal {
             Self::Renamed(..) => &[Event::Continue, Event::Close],
             Self::Failed(Failure { retry: Some(_), .. }) => &[Event::Retry, Event::Close],
             Self::Connecting(_) | Self::Failed(_) => &[Event::Close],
+            Self::Lobby(Lobby { hosting: false, .. }) => &[Event::CopyCode],
             Self::Lobby(_) => &[Event::Start, Event::Close, Event::CopyCode],
         }
     }
@@ -118,11 +121,11 @@ impl State {
     }
 
     /// Opens the lobby, or refreshes an open one without moving keyboard focus.
+    /// A guest who becomes the host gets other buttons, so their focus is dropped.
     pub fn show_lobby(&mut self, lobby: Lobby) {
-        if let Some(Modal::Lobby(open)) = &mut self.modal {
-            *open = lobby;
-        } else {
-            self.show(Some(Modal::Lobby(lobby)));
+        match &mut self.modal {
+            Some(Modal::Lobby(open)) if open.hosting == lobby.hosting => *open = lobby,
+            _ => self.show(Some(Modal::Lobby(lobby))),
         }
     }
 
@@ -692,11 +695,7 @@ fn lobby_view(lobby: &Lobby, focused: Option<Event>, scale: f32) -> Element<'_, 
     .width(456. * scale)
     .height(120. * scale)
     .style(scrollbar_style(scale));
-    stack![
-        at(row![title, copy].spacing(8. * scale), 20., 20., scale),
-        count,
-        at(players, 30., 70., scale),
-        at(bar(Fill, 1., theme::palette().correct), 0., 249.5, scale),
+    let controls = if lobby.hosting {
         at(
             row![
                 action(
@@ -720,7 +719,24 @@ fn lobby_view(lobby: &Lobby, focused: Option<Event>, scale: f32) -> Element<'_, 
             140.,
             259.,
             scale,
-        ),
+        )
+    } else {
+        centered(
+            text("Waiting for the host to start. Press Esc to leave.")
+                .font(theme::PROPORTIONAL_MEDIUM_FONT)
+                .size(16. * scale)
+                .line_height(1.25)
+                .color(theme::palette().pending),
+            265.,
+            scale,
+        )
+    };
+    stack![
+        at(row![title, copy].spacing(8. * scale), 20., 20., scale),
+        count,
+        at(players, 30., 70., scale),
+        at(bar(Fill, 1., theme::palette().correct), 0., 249.5, scale),
+        controls,
     ]
     .width(Fill)
     .height(Fill)
