@@ -7,6 +7,7 @@ import {
   parse,
   raceMs,
   type ClientMessage,
+  type Course,
   type Player,
   type Result,
   type ServerMessage,
@@ -17,6 +18,8 @@ interface Connection {
   id: number;
   name?: string;
   averageWpm?: number | null;
+  /** The settings for races this player hosts. */
+  course?: Course;
   /** The last progress report, and when it came. It may be from an earlier race. */
   latest?: { at: number; wpm: number; accuracy: number };
 }
@@ -107,8 +110,15 @@ export class Room extends DurableObject<Env> {
         id,
         name: message.name,
         averageWpm: message.averageWpm,
+        course: message.course,
       } satisfies Connection);
       return this.announceLobby(room);
+    }
+    if (message.type === "settings") {
+      const { course } = message;
+      socket.serializeAttachment({ ...connection(socket), course } satisfies Connection);
+      if (this.players()[0]?.id === id) this.announceLobby(room);
+      return;
     }
     if (message.type === "start") {
       const players = this.players();
@@ -178,6 +188,8 @@ export class Room extends DurableObject<Env> {
 
   private announceLobby(room: RoomState, leaving?: WebSocket) {
     const players = this.players(leaving);
+    const connections = this.sockets().map(connection);
+    const course = connections.find(({ id }) => id === players[0]?.id)?.course;
     for (const socket of this.sockets()) {
       const { id, name } = connection(socket);
       if (socket === leaving || name === undefined) continue;
@@ -188,6 +200,7 @@ export class Room extends DurableObject<Env> {
         capacity: CAPACITY,
         racing: room.race !== undefined,
         players,
+        course,
       });
     }
   }

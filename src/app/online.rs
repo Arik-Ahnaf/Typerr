@@ -8,7 +8,7 @@ use crate::{
     settings::{Course, Mode},
     ui::{
         match_updater::Update,
-        multiplayer::{Event as Action, Failure, Lobby, Modal, Player},
+        multiplayer::{AMOUNT_INPUT, Event as Action, Failure, Lobby, Modal, Player, RaceSettings},
         multiplayer_score::Racer,
     },
 };
@@ -33,6 +33,10 @@ pub(super) struct Online {
     pub request: Request,
     /// The latest snapshot; `None` while still connecting.
     pub lobby: Option<multiplayer::Lobby>,
+    /// The local player's settings for the races they host.
+    settings: RaceSettings,
+    /// The amount to return to with the other race type.
+    other_amount: String,
     /// The local player's race, until they finish.
     pub race: Option<Race>,
     /// Racers without a result, whether or not the local player has finished.
@@ -41,11 +45,21 @@ pub(super) struct Online {
 }
 
 impl Online {
-    pub fn new(connection: Connection, request: Request) -> Self {
+    /// The player's own course becomes the settings of the races they host.
+    pub fn new(connection: Connection, request: Request, own: Course) -> Self {
+        let time = own.time_limit_seconds.min(multiplayer::RACE_SECONDS);
+        let time = RaceSettings::new(TestMode::Time, time);
+        let words = RaceSettings::new(TestMode::Words, own.word_target);
+        let (settings, other) = match own.mode {
+            Mode::Time => (time, words),
+            Mode::Words => (words, time),
+        };
         Self {
             connection,
             request,
             lobby: None,
+            settings,
+            other_amount: other.amount,
             race: None,
             typing: Vec::new(),
             news: None,
@@ -57,6 +71,32 @@ impl Online {
         self.lobby.iter().flat_map(move |lobby| {
             let others = lobby.players.iter().filter(|player| player.id != lobby.you);
             others.filter(|player| ids.contains(&player.id))
+        })
+    }
+
+    /// The next race's settings: the host's own, or the ones they shared.
+    fn race_settings(&self) -> Option<RaceSettings> {
+        let lobby = self.lobby.as_ref()?;
+        if lobby.is_host() {
+            Some(self.settings.clone())
+        } else {
+            lobby.course.map(RaceSettings::from)
+        }
+    }
+
+    fn view(&self) -> Option<Lobby> {
+        let lobby = self.lobby.as_ref()?;
+        let players = lobby.players.iter().map(|player| Player {
+            name: player.name.clone(),
+            average_wpm: player.average_wpm,
+        });
+        Some(Lobby {
+            code: lobby.code.clone(),
+            capacity: lobby.capacity,
+            players: players.collect(),
+            settings: self.race_settings(),
+            hosting: lobby.is_host(),
+            has_company: lobby.players.len() >= 2,
         })
     }
 
@@ -173,8 +213,102 @@ impl App {
         };
         self.multiplayer
             .show(Some(Modal::Connecting(request.clone())));
-        let connection = Connection::open(server, request.clone(), name, average);
-        self.online = Some(Online::new(connection, request));
+        let own = self.main.course();
+        let (mode, amount) = match own.mode {
+            Mode::Words => (TestMode::Words, own.word_target),
+            Mode::Time => (
+                TestMode::Time,
+                own.time_limit_seconds.min(multiplayer::RACE_SECONDS),
+            ),
+        };
+        let course = multiplayer::Course {
+            mode,
+            amount,
+            punctuation: own.options.punctuation,
+            numbers: own.options.numbers,
+        };
+        let connection = Connection::open(server, request.clone(), name, course, average);
+        self.online = Some(Online::new(connection, request, own));
+    }
+
+    /// What the next race will run, once the host's settings are valid.
+    fn hosted_course(&self) -> Option<multiplayer::Course> {
+        let settings = &self.online.as_ref()?.settings;
+        let options = self.main.options;
+        Some(multiplayer::Course {
+            mode: settings.mode,
+            amount: settings.valid_amount()?,
+            punctuation: options.punctuation,
+            numbers: options.numbers,
+        })
+    }
+
+    /// Changes the host's race settings and shows them to the guests. An amount
+    /// that no race can have stays with the host until it is corrected.
+    fn edit_settings(&mut self, edit: impl FnOnce(&mut Online)) {
+        let Some(online) = self.online.as_mut() else {
+            return;
+        };
+        if !online
+            .lobby
+            .as_ref()
+            .is_some_and(multiplayer::Lobby::is_host)
+        {
+            return;
+        }
+        let before = online.settings.clone();
+        edit(online);
+        if online.settings == before {
+            return;
+        }
+        // An older server would close the connection over the unknown message.
+        let shared = online.lobby.as_ref().is_some_and(|l| l.course.is_some());
+        if let Some(view) = online.view() {
+            self.multiplayer.show_lobby(view);
+        }
+        if shared && let Some(course) = self.hosted_course() {
+            self.send(ClientMessage::Settings { course });
+        }
+    }
+
+    pub(super) fn select_race_type(&mut self, mode: TestMode) {
+        self.edit_settings(|online| {
+            if online.settings.mode != mode {
+                online.settings.mode = mode;
+                std::mem::swap(&mut online.settings.amount, &mut online.other_amount);
+            }
+        });
+    }
+
+    pub(super) fn edit_race_amount(&mut self, value: &str) {
+        self.edit_settings(|online| online.settings.edit_amount(value));
+        self.multiplayer.focus(Action::EditAmount);
+    }
+
+    /// Takes the host to the race page, or to the amount that needs correcting.
+    pub(super) fn confirm_settings(&mut self) {
+        let Some(Modal::Lobby(lobby)) = &self.multiplayer.modal else {
+            return;
+        };
+        if lobby.can_start() {
+            self.multiplayer.show(None);
+        } else if lobby.hosting && !lobby.valid_settings() {
+            self.multiplayer.focus(Action::EditAmount);
+            self.settings_task = iced::widget::operation::focus(AMOUNT_INPUT);
+        }
+    }
+
+    /// The race page's counter while the lobby waits there for a race.
+    pub(super) fn waiting_monitor(&self) -> Option<String> {
+        let online = self
+            .online
+            .as_ref()
+            .filter(|online| online.race.is_none())?;
+        let settings = online.race_settings()?;
+        Some(match settings.mode {
+            TestMode::Words => format!("0/{}", settings.amount),
+            TestMode::Time => format!("{}s", settings.amount),
+        })
     }
 
     fn fail_to_connect(&mut self, request: Request, reason: &str) {
@@ -216,19 +350,12 @@ impl App {
     }
 
     fn request_race(&mut self) {
-        let course = self.main.course();
-        let (mode, amount) = match course.mode {
-            Mode::Words => (TestMode::Words, course.word_target),
-            Mode::Time => (TestMode::Time, course.time_limit_seconds),
+        let Some(course) = self.hosted_course() else {
+            return;
         };
         self.send(ClientMessage::Start {
-            course: multiplayer::Course {
-                mode,
-                amount,
-                punctuation: course.options.punctuation,
-                numbers: course.options.numbers,
-            },
-            text: words::generate(&mut rand::rng(), course.options),
+            course,
+            text: words::generate(&mut rand::rng(), self.main.options),
         });
     }
 
@@ -261,9 +388,10 @@ impl App {
             ServerMessage::Lobby(lobby) => {
                 online.note_players(&lobby, now);
                 let entered = online.lobby.is_none();
-                let view = lobby_view(&lobby);
                 online.lobby = Some(lobby);
-                if entered || matches!(self.multiplayer.modal, Some(Modal::Lobby(_))) {
+                if (entered || matches!(self.multiplayer.modal, Some(Modal::Lobby(_))))
+                    && let Some(view) = online.view()
+                {
                     self.multiplayer.show_lobby(view);
                 }
             }
@@ -318,10 +446,7 @@ impl App {
             TestMode::Time => Mode::Time,
         };
         // A newer version may offer courses that this one cannot run.
-        if !mode.amounts().contains(&course.amount)
-            || text.is_empty()
-            || text.chars().any(char::is_control)
-        {
+        if !course.is_playable() || text.is_empty() || text.chars().any(char::is_control) {
             self.disconnected("The race needs a newer version of Typerr");
             return;
         }
@@ -520,21 +645,4 @@ impl App {
 
 fn whole(value: f64, max: f64) -> u32 {
     value.round().clamp(0., max) as u32
-}
-
-fn lobby_view(lobby: &multiplayer::Lobby) -> Lobby {
-    Lobby {
-        code: lobby.code.clone(),
-        capacity: lobby.capacity,
-        players: lobby
-            .players
-            .iter()
-            .map(|player| Player {
-                name: player.name.clone(),
-                average_wpm: player.average_wpm,
-            })
-            .collect(),
-        hosting: lobby.is_host(),
-        can_start: lobby.is_host() && lobby.players.len() >= 2,
-    }
 }

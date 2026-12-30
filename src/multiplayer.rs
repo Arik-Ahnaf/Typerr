@@ -32,6 +32,14 @@ const MAX_MESSAGE: usize = 64 * 1024;
 /// The server has the same limit.
 pub const RACE_SECONDS: u16 = 60;
 
+/// The shortest and longest race of each mode, in seconds or words.
+pub const fn limits(mode: TestMode) -> (u16, u16) {
+    match mode {
+        TestMode::Time => (1, RACE_SECONDS),
+        TestMode::Words => (10, 500),
+    }
+}
+
 /// The server's close code for a lobby its host ended.
 const DISBANDED_CODE: u16 = 4001;
 
@@ -67,6 +75,15 @@ pub struct Course {
     pub numbers: bool,
 }
 
+impl Course {
+    /// Whether this version can run the course. Hosts on 2.4.0 may ask for 120
+    /// seconds, which `RACE_SECONDS` then cuts short.
+    pub fn is_playable(&self) -> bool {
+        let (min, max) = limits(self.mode);
+        (min..=max).contains(&self.amount) || (self.mode == TestMode::Time && self.amount == 120)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Player {
@@ -84,6 +101,9 @@ pub struct Lobby {
     pub racing: bool,
     /// In joining order; the first player is the host.
     pub players: Vec<Player>,
+    /// The host's race settings. Missing while the host's app or the server is
+    /// too old to share them.
+    pub course: Option<Course>,
 }
 
 impl Lobby {
@@ -110,6 +130,12 @@ pub enum ClientMessage {
     Hello {
         name: String,
         average_wpm: Option<u32>,
+        /// Shown to the lobby whenever this player is its host.
+        course: Course,
+    },
+    /// Replaces the course from `Hello`. Older servers do not know this message.
+    Settings {
+        course: Course,
     },
     Start {
         course: Course,
@@ -188,6 +214,7 @@ impl Connection {
         server: String,
         request: Request,
         name: String,
+        course: Course,
         average_wpm: impl FnOnce() -> Option<u32> + Send + 'static,
     ) -> Self {
         let (commands, outgoing) = mpsc::channel();
@@ -195,7 +222,12 @@ impl Connection {
         std::thread::spawn(move || {
             let result = connect(&server, &request).and_then(|mut socket| {
                 let average_wpm = average_wpm();
-                write(&mut socket, &ClientMessage::Hello { name, average_wpm })?;
+                let hello = ClientMessage::Hello {
+                    name,
+                    average_wpm,
+                    course,
+                };
+                write(&mut socket, &hello)?;
                 exchange(&mut socket, &outgoing, &incoming)
             });
             if let Err(message) = result {
@@ -355,10 +387,35 @@ mod tests {
     use std::{io::Write, net::TcpListener};
 
     const WAIT: Duration = Duration::from_secs(5);
+    const COURSE: Course = Course {
+        mode: TestMode::Time,
+        amount: 30,
+        punctuation: true,
+        numbers: false,
+    };
 
     fn open(listener: &TcpListener, request: Request) -> Connection {
         let server = format!("ws://{}", listener.local_addr().unwrap());
-        Connection::open(server, request, "Ann".into(), || Some(80))
+        Connection::open(server, request, "Ann".into(), COURSE, || Some(80))
+    }
+
+    #[test]
+    fn courses_stay_within_the_limits_of_a_race() {
+        for (mode, amounts, playable) in [
+            (TestMode::Time, [1, 45, 60, 120], true),
+            (TestMode::Time, [0, 61, 119, 121], false),
+            (TestMode::Words, [10, 11, 120, 500], true),
+            (TestMode::Words, [0, 9, 501, u16::MAX], false),
+        ] {
+            for amount in amounts {
+                let course = Course {
+                    mode,
+                    amount,
+                    ..COURSE
+                };
+                assert_eq!(course.is_playable(), playable, "{course:?}");
+            }
+        }
     }
 
     #[test]
@@ -380,16 +437,26 @@ mod tests {
         assert_eq!(
             json(&ClientMessage::Hello {
                 name: "Ann".into(),
-                average_wpm: None
+                average_wpm: None,
+                course: COURSE
             }),
-            serde_json::json!({ "type": "hello", "name": "Ann", "averageWpm": null })
+            serde_json::json!({
+                "type": "hello", "name": "Ann", "averageWpm": null,
+                "course": {
+                    "mode": "time", "amount": 30, "punctuation": true, "numbers": false
+                }
+            })
         );
-        let course = Course {
-            mode: TestMode::Time,
-            amount: 30,
-            punctuation: true,
-            numbers: false,
-        };
+        let course = COURSE;
+        assert_eq!(
+            json(&ClientMessage::Settings { course }),
+            serde_json::json!({
+                "type": "settings",
+                "course": {
+                    "mode": "time", "amount": 30, "punctuation": true, "numbers": false
+                }
+            })
+        );
         assert_eq!(
             json(&ClientMessage::Start {
                 course,
@@ -457,7 +524,10 @@ mod tests {
         assert_eq!(path, "/v1/rooms/123456");
         assert_eq!(
             server.read().unwrap().to_text().unwrap(),
-            r#"{"type":"hello","name":"Ann","averageWpm":80}"#
+            concat!(
+                r#"{"type":"hello","name":"Ann","averageWpm":80,"course":"#,
+                r#"{"mode":"time","amount":30,"punctuation":true,"numbers":false}}"#
+            )
         );
         server
             .send(Message::text(
@@ -474,6 +544,7 @@ mod tests {
             panic!("expected a lobby");
         };
         assert_eq!((lobby.players.len(), lobby.is_host()), (2, false));
+        assert_eq!(lobby.course, None, "from an older server");
         connection
             .commands
             .send(ClientMessage::Progress {
@@ -532,6 +603,7 @@ mod tests {
             "ws://127.0.0.1:1".into(),
             Request::Create,
             "Ann".into(),
+            COURSE,
             || None,
         );
         assert_eq!(

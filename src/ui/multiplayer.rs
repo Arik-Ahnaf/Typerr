@@ -1,7 +1,8 @@
 //! Multiplayer modals from FigCraft: create-or-join (501), join (808),
 //! connecting (1098), failed (1483) and the lobby (655), plus the host's buttons
 //! on the race page (1294, 1297). The name warning has no design; it follows the
-//! failed modal. Guests see the host's lobby with a hint in place of its buttons.
+//! failed modal. Guests see the host's lobby with a hint in place of its buttons,
+//! and its race settings (1698) without the controls.
 //! `app/online.rs` supplies the lobby data.
 use super::{chrome::fitted_size, theme};
 use crate::app::Message;
@@ -14,7 +15,10 @@ use iced::{
     window,
 };
 use std::time::Instant;
-use typerr::multiplayer::Request;
+use typerr::{
+    multiplayer::{Course, Request, limits},
+    storage::TestMode,
+};
 
 const CHOICE_SIZE: Size = Size::new(500., 200.);
 const JOIN_SIZE: Size = Size::new(500., 200.);
@@ -23,6 +27,9 @@ const LOBBY_SIZE: Size = Size::new(500., 300.);
 /// Lobby codes are this many digits, like the design's sample.
 const CODE_LENGTH: usize = 6;
 pub const CODE_INPUT: &str = "lobby-code";
+pub const AMOUNT_INPUT: &str = "race-amount";
+/// Enough for the longest race of either mode.
+const AMOUNT_LENGTH: usize = 3;
 /// The design's stand-in for a player's profile picture.
 const AVATAR: Color = Color::from_rgb8(0xD9, 0xD9, 0xD9);
 
@@ -35,6 +42,10 @@ pub enum Event {
     /// Keyboard focus only: the lobby code field.
     EditCode,
     CopyCode,
+    /// The host's choice between a timed race and a number of words.
+    RaceType(TestMode),
+    /// Keyboard focus only: the race's length.
+    EditAmount,
     /// Accepts the name that multiplayer can show.
     Continue,
     /// Returns from a failure to the step that led to it.
@@ -55,15 +66,68 @@ pub struct Player {
     pub average_wpm: Option<u32>,
 }
 
+/// The race settings as the host edits them, so an amount may be unfinished.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RaceSettings {
+    pub mode: TestMode,
+    pub amount: String,
+}
+
+impl RaceSettings {
+    pub fn new(mode: TestMode, amount: u16) -> Self {
+        Self {
+            mode,
+            amount: amount.to_string(),
+        }
+    }
+
+    pub fn edit_amount(&mut self, value: &str) {
+        self.amount = value
+            .chars()
+            .filter(char::is_ascii_digit)
+            .skip_while(|digit| *digit == '0')
+            .take(AMOUNT_LENGTH)
+            .collect();
+    }
+
+    /// The amount, if a race can have it.
+    pub fn valid_amount(&self) -> Option<u16> {
+        let (min, max) = limits(self.mode);
+        let amount = self.amount.parse().ok()?;
+        (min..=max).contains(&amount).then_some(amount)
+    }
+}
+
+impl From<Course> for RaceSettings {
+    fn from(course: Course) -> Self {
+        Self::new(course.mode, course.amount)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lobby {
     pub code: String,
     pub capacity: usize,
     pub players: Vec<Player>,
-    /// The local player is the host; only they get Start and Cancel.
+    /// `None` for guests of a host whose settings are unknown.
+    pub settings: Option<RaceSettings>,
+    /// The local player is the host; only they get Start and Cancel, and can
+    /// change the settings.
     pub hosting: bool,
-    /// The local player is the host and somebody else has joined.
-    pub can_start: bool,
+    /// Somebody else has joined, so a race is possible.
+    pub has_company: bool,
+}
+
+impl Lobby {
+    pub fn can_start(&self) -> bool {
+        self.hosting && self.has_company && self.valid_settings()
+    }
+
+    pub fn valid_settings(&self) -> bool {
+        self.settings
+            .as_ref()
+            .is_some_and(|settings| settings.valid_amount().is_some())
+    }
 }
 
 /// Why there is no lobby, or no longer one.
@@ -98,7 +162,14 @@ impl Modal {
             Self::Failed(Failure { retry: Some(_), .. }) => &[Event::Retry, Event::Close],
             Self::Connecting(_) | Self::Failed(_) => &[Event::Close],
             Self::Lobby(Lobby { hosting: false, .. }) => &[Event::CopyCode],
-            Self::Lobby(_) => &[Event::Start, Event::Close, Event::CopyCode],
+            Self::Lobby(_) => &[
+                Event::RaceType(TestMode::Time),
+                Event::RaceType(TestMode::Words),
+                Event::EditAmount,
+                Event::Start,
+                Event::Close,
+                Event::CopyCode,
+            ],
         }
     }
 }
@@ -138,6 +209,11 @@ impl State {
             (Some(index), false) => (index + 1) % count,
             (Some(index), true) => (index + count - 1) % count,
         });
+    }
+
+    pub fn focus(&mut self, event: Event) {
+        let actions = self.modal.as_ref().map_or(&[][..], Modal::actions);
+        self.focus = actions.iter().position(|action| *action == event);
     }
 
     pub fn edit_code(&mut self, value: &str) {
@@ -702,7 +778,7 @@ fn lobby_view(lobby: &Lobby, focused: Option<Event>, scale: f32) -> Element<'_, 
                     "Start",
                     Event::Start,
                     focused,
-                    available(theme::palette().purple, lobby.can_start),
+                    available(theme::palette().purple, lobby.can_start()),
                     BUTTON,
                     scale
                 ),
@@ -735,8 +811,139 @@ fn lobby_view(lobby: &Lobby, focused: Option<Event>, scale: f32) -> Element<'_, 
         at(row![title, copy].spacing(8. * scale), 20., 20., scale),
         count,
         at(players, 30., 70., scale),
+        lobby.settings.as_ref().map(|settings| stack![
+            at(bar(Fill, 1., theme::palette().correct), 0., 199.5, scale),
+            race_settings(settings, lobby.hosting, focused, scale),
+        ]
+        .width(Fill)
+        .height(Fill)),
         at(bar(Fill, 1., theme::palette().correct), 0., 249.5, scale),
         controls,
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+/// The host's controls, or the same row to read for guests.
+fn race_settings(
+    settings: &RaceSettings,
+    editable: bool,
+    focused: Option<Event>,
+    scale: f32,
+) -> Element<'_, Message> {
+    const TOP: f32 = 209.;
+    let palette = theme::palette();
+    let valid = !editable || settings.valid_amount().is_some();
+    let rounded = move |fill: Color| container::Style {
+        background: Some(fill.into()),
+        border: Border::default().rounded(12. * scale),
+        ..Default::default()
+    };
+    let label = |value, x| {
+        let label = text(value)
+            .font(theme::PROPORTIONAL_MEDIUM_FONT)
+            .size(16. * scale)
+            .line_height(1.25);
+        at(label, x, TOP + 6., scale)
+    };
+    let option = |value, mode| -> Element<'_, Message> {
+        let fill = if settings.mode == mode {
+            palette.pending
+        } else {
+            Color::TRANSPARENT
+        };
+        if editable {
+            let shape = [70., 32., 16., 12.];
+            return action(value, Event::RaceType(mode), focused, fill, shape, scale);
+        }
+        let value = text(value)
+            .font(theme::PROPORTIONAL_SEMIBOLD_FONT)
+            .size(16. * scale)
+            .line_height(1.25)
+            .color(Color::WHITE);
+        container(value)
+            .center_x(70. * scale)
+            .center_y(32. * scale)
+            .style(move |_| rounded(fill))
+            .into()
+    };
+    let types = container(row![
+        option("Time", TestMode::Time),
+        option("Words", TestMode::Words)
+    ])
+    .style(move |_| rounded(palette.control_background));
+    let amount: Element<'_, Message> = if editable {
+        text_input("", &settings.amount)
+            .id(AMOUNT_INPUT)
+            .on_input(Message::RaceAmount)
+            .font(theme::PROPORTIONAL_MEDIUM_FONT)
+            .size(16. * scale)
+            .line_height(1.25)
+            .align_x(iced::Center)
+            .padding([6. * scale, 8. * scale])
+            .width(60. * scale)
+            .style(move |_, status| {
+                let active = matches!(
+                    status,
+                    text_input::Status::Focused { .. } | text_input::Status::Hovered
+                );
+                text_input::Style {
+                    background: palette.control_background.into(),
+                    border: Border {
+                        radius: (12. * scale).into(),
+                        width: if active || !valid { scale } else { 0. },
+                        color: if valid {
+                            palette.correct
+                        } else {
+                            palette.incorrect
+                        },
+                    },
+                    icon: palette.pending,
+                    placeholder: palette.pending,
+                    value: Color::WHITE,
+                    selection: palette.pending,
+                }
+            })
+            .into()
+    } else {
+        let value = text(&settings.amount)
+            .font(theme::PROPORTIONAL_MEDIUM_FONT)
+            .size(16. * scale)
+            .line_height(1.25)
+            .color(Color::WHITE);
+        container(value)
+            .center_x(60. * scale)
+            .center_y(32. * scale)
+            .style(move |_| rounded(palette.control_background))
+            .into()
+    };
+    let (min, max) = limits(settings.mode);
+    let hint = match settings.mode {
+        TestMode::Time if valid => format!("Max {max}"),
+        _ => format!("{min} to {max}"),
+    };
+    let hint = text(hint)
+        .font(theme::PROPORTIONAL_FONT)
+        .size(12. * scale)
+        .line_height(1.25)
+        .color(if valid {
+            theme::alpha(palette.correct, 0.7)
+        } else {
+            palette.incorrect
+        });
+    stack![
+        label("Race type", 20.),
+        at(types, 112., TOP, scale),
+        label(
+            match settings.mode {
+                TestMode::Time => "Seconds",
+                TestMode::Words => "Words",
+            },
+            272.
+        ),
+        at(amount, 352., TOP, scale),
+        at(hint, 422., TOP + 8., scale),
     ]
     .width(Fill)
     .height(Fill)

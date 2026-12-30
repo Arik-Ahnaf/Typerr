@@ -215,6 +215,39 @@ it("lets only the host disband, which sends everyone home", async () => {
   expect((await connect(`/v1/rooms/${code}`)).status).toBe(404);
 });
 
+it("shows everyone the host's race settings", async () => {
+  const options = { punctuation: true, numbers: false };
+  const course = { mode: "words", amount: 25, ...options } as const;
+  const hello = async (path: string, name: string, own?: typeof course) => {
+    const client = new Client((await connect(path)).webSocket!);
+    client.send({ type: "hello", name, averageWpm: null, course: own });
+    return client;
+  };
+  const host = await hello("/v1/rooms", "Ann", course);
+  const { code } = await host.next("lobby");
+  const bob = await hello(`/v1/rooms/${code}`, "Bob", { ...course, amount: 50 as 25 });
+  expect((await bob.lobbyOf(2)).course).toEqual(course);
+
+  // A guest's settings wait until they are the host.
+  bob.send({ type: "settings", course: { mode: "words", amount: 500, ...options } });
+  const timed = { mode: "time", amount: 45, ...options } as const;
+  host.send({ type: "settings", course: timed });
+  const changed = await bob.next("lobby");
+  expect(changed.course).toEqual(timed);
+  expect((await host.next("lobby", ({ course }) => course?.mode === "time")).players.length).toBe(2);
+  host.send({ ...start, course: timed });
+  expect((await bob.next("race")).course).toEqual(timed);
+  host.socket.close();
+  expect((await bob.lobbyOf(1)).course).toMatchObject({ mode: "words", amount: 500 });
+
+  // The settings of an app that does not send any stay unknown.
+  const old = await lobby("Old", "Cat");
+  old.guests[0]!.send({ type: "settings", course: timed });
+  old.host.send(start);
+  await old.guests[0]!.next("race");
+  expect(old.guests[0]!.has("lobby")).toBe(false);
+});
+
 it("frees the code when the last player leaves", async () => {
   const { code, host, guests } = await lobby("Ann", "Bob");
   host.socket.close();
@@ -226,17 +259,18 @@ it("frees the code when the last player leaves", async () => {
 });
 
 it("disconnects clients that send invalid messages", async () => {
-  const { host, guests } = await lobby("Ann", "Bob", "Cat", "Dan");
+  const { host, guests } = await lobby("Ann", "Bob", "Cat", "Dan", "Eve");
   const invalid = [
     "not json",
-    JSON.stringify({ ...start, course: { mode: "words", amount: 7 } }),
+    JSON.stringify({ ...start, course: { ...start.course, amount: 9 } }),
+    JSON.stringify({ type: "settings", course: { ...start.course, amount: 501 } }),
     JSON.stringify({ type: "finish", wpm: -1, accuracy: 100 }),
   ];
   for (const [index, message] of invalid.entries()) {
     const guest = guests[index]!;
     guest.socket.send(message);
     await vi.waitFor(() => expect(guest.closed).toBe(1008));
-    await host.lobbyOf(3 - index);
+    await host.lobbyOf(4 - index);
   }
 });
 

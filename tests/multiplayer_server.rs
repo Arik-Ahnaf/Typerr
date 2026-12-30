@@ -8,8 +8,15 @@ use typerr::{
     storage::TestMode,
 };
 
+const COURSE: Course = Course {
+    mode: TestMode::Words,
+    amount: 10,
+    punctuation: false,
+    numbers: false,
+};
+
 fn open(request: Request, name: &str) -> Connection {
-    Connection::open(server(), request, name.into(), || Some(80))
+    Connection::open(server(), request, name.into(), COURSE, || Some(80))
 }
 
 /// Waits for the first message that `pick` accepts.
@@ -40,15 +47,22 @@ fn two_players_race_and_a_wrong_code_is_refused() {
     let code = lobby_of(&host, 1).code;
     let guest = open(Request::Join(code.clone()), "Bob");
     assert!(lobby_of(&host, 2).is_host());
-    assert!(!lobby_of(&guest, 2).is_host());
+    let lobby = lobby_of(&guest, 2);
+    assert!(!lobby.is_host());
+    assert_eq!(lobby.course, Some(COURSE));
+    // A length outside the solo presets, which the guests see at once.
+    let course = Course {
+        mode: TestMode::Time,
+        amount: 45,
+        ..COURSE
+    };
+    host.commands
+        .send(ClientMessage::Settings { course })
+        .unwrap();
+    assert_eq!(lobby_of(&guest, 2).course, Some(course));
 
     let start = ClientMessage::Start {
-        course: Course {
-            mode: TestMode::Words,
-            amount: 10,
-            punctuation: false,
-            numbers: false,
-        },
+        course,
         text: ["word"; 20].join(" "),
     };
     host.commands.send(start).unwrap();

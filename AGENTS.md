@@ -90,7 +90,8 @@ Add a dependency only for a concrete need; pin versions the same way and keep de
 - `src/multiplayer.rs` and `server/src/protocol.ts` describe the same messages; change them together. A breaking change needs a new path version (`/v1/rooms`), because older apps stay in use.
 - The app uses the server in `TYPERR_SERVER`, or else the deployed one (`SERVER` in `src/multiplayer.rs`). It connects only when the user creates or joins a lobby.
 - The deployed server is live for every released app. Deploy only when the user asks, and never rename or remove it.
-- Lobbies hold 2 to 10 players and exist while somebody is connected. The longest-connected player is the host, and only the host can start a race or disband the lobby. The host's app generates the text from its selected course when the race starts.
+- Lobbies hold 2 to 10 players and exist while somebody is connected. The longest-connected player is the host, and only the host can start a race or disband the lobby. The host's app generates the text when the race starts.
+- The lobby modal holds the race settings: time (1 to 60 seconds) or words (10 to 500), starting from the host's own course. Guests can only read them. The host cannot leave the modal with Start while the amount is invalid, and only valid settings are sent. Punctuation and numbers come from the host's own course. The lobby message carries the settings of whoever is host; without them (a 2.4.0 host or an older server) guests see no settings and the app sends no changes.
 - Everyone sees the lobby modal with its players. The host leaves it for the race page with Start and begins each race with Play; guests get no buttons there and stay until the race starts or they leave with Escape. Typing, Tab and options do nothing there until the race runs. The Match-Updater shows the countdown and lobby news, with a name chip only when the message is about a player.
 - A race runs from the shared start (4 s countdown) rather than the first key, ignores Tab and option changes, and is left with Escape, the header's leave button, Dashboard or Settings. Races are never saved to local history, and the host's course never replaces the player's saved one.
 - Every race ends at most 60 seconds after its start (`RACE_SECONDS` in both `src/multiplayer.rs` and `server/src/protocol.ts`), whatever its course. The app then sends the player's result as it stands. The server waits 5 more seconds and fills in anyone missing from their last progress report.
@@ -130,7 +131,7 @@ The Figma file is the source of truth for visuals; `design_references/*.png` are
 | Settings | `91:26` (Save button `159:12`) |
 | Name setter modal | `122:10` |
 | Profile picture modal | `143:15` |
-| Multiplayer modals | `501` (create or join), `808` (join), `1098` (joining), `1483` (join failed), `655` (lobby) in `Typerr.figcraft` |
+| Multiplayer modals | `501` (create or join), `808` (join), `1098` (joining), `1483` (join failed), `655` (lobby), `1698` (race settings) in `Typerr.figcraft` |
 | Race page | `1206` (guest), `1300` (host), `1202` (Match-Updater) in `Typerr.figcraft` |
 | Multiplayer score | `936` (guest), `1372` (host), `1007` (rows) in `Typerr.figcraft` |
 
