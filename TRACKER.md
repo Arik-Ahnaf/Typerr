@@ -93,3 +93,9 @@
 - **Files:** src/app/online.rs, src/app.rs, src/multiplayer.rs, src/statistics.rs, src/ui/multiplayer.rs, server/src/, tests/multiplayer_server.rs, packaging/README.md, packaging/windows/README.md
 - **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass, with new tests for the limit, the empty history and the name warning; 10 server tests pass. `tests/multiplayer_server.rs` passed against a local `wrangler dev` and the deployed server. Inspected headless renders of the warning at 700×400 and 1920×1080. No live window, two-machine, Wayland or Windows check.
 - **Limitations:** The deployed server still has the old, longer cut-off and leaves out racers whose app never reports, until it is redeployed. The new server disconnects development builds from before this change when they report progress; no release has multiplayer yet. The warning modal has no design and follows the failed modal.
+
+## 2026-12-30 10:23 +06 — Lobby modal for guests
+- **What:** Guests now see the host's lobby modal (code, copy button, player count and list) from joining until the race starts, instead of only the race page. In place of Start and Cancel it says to wait for the host and that Escape leaves. A guest who becomes the host while it is open gets the host's buttons.
+- **Files:** src/ui/multiplayer.rs, src/app/online.rs, src/app.rs, AGENTS.md, packaging/README.md, packaging/windows/README.md
+- **Verified:** `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test` pass, with a new test for the guest's lobby. Inspected headless renders of the host and guest modals at 700×400 and 1920×1080. No live window, two-machine, Wayland or Windows check.
+- **Limitations:** The guest's hint line has no design. No server change.

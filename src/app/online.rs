@@ -261,12 +261,9 @@ impl App {
             ServerMessage::Lobby(lobby) => {
                 online.note_players(&lobby, now);
                 let entered = online.lobby.is_none();
-                let hosting = lobby.is_host();
                 let view = lobby_view(&lobby);
                 online.lobby = Some(lobby);
-                if entered && !hosting {
-                    self.multiplayer.show(None);
-                } else if entered || matches!(self.multiplayer.modal, Some(Modal::Lobby(_))) {
+                if entered || matches!(self.multiplayer.modal, Some(Modal::Lobby(_))) {
                     self.multiplayer.show_lobby(view);
                 }
             }
@@ -537,6 +534,7 @@ fn lobby_view(lobby: &multiplayer::Lobby) -> Lobby {
                 average_wpm: player.average_wpm,
             })
             .collect(),
-        can_start: lobby.players.len() >= 2,
+        hosting: lobby.is_host(),
+        can_start: lobby.is_host() && lobby.players.len() >= 2,
     }
 }
